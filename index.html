@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Idler Pod Sensor Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a test-bench instrument — clinical, numbers first, honest labels on every assumption.
+   IDEA: an engineering test rig's control panel beside its live scope traces.
+   PICTURE: the conveyor strip with the riding pod, and live response / signal plots.
+   COLOUR and TYPE: concrete-grey ground, belt-rubber black header, safety-orange for faults and limits, steel blue for the pod signal; Barlow Semi Condensed headings, Inter body.
+   LAYOUT: sticky control column left, tabbed views right; stacks below 900px. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ecebe6,#111316);--panel:light-dark(#ffffff,#1a1d21);--panel2:light-dark(#f6f5f1,#22262b);
+--ink:light-dark(#15181b,#e8e6e1);--mute:light-dark(#5b6168,#a3a8ae);--line:light-dark(#d9d7d0,#30353b);
+--belt:#1d2024;--onbelt:#f1efe9;--accent:light-dark(#d9480f,#ff7a3d);--accentBg:light-dark(#fde7dc,#3a2117);
+--steel:light-dark(#22688c,#7cc0e4);--steelBg:light-dark(#e1eef5,#16303d);--ok:light-dark(#2b7a3d,#7ed492);--okBg:light-dark(#e3f2e6,#183222);
+--warn:light-dark(#9a6200,#f0b44c);--purple:light-dark(#6a4fb0,#b9a4f0);--amber:light-dark(#c77d1a,#f0b44c);--warnBg:light-dark(#fbf0d9,#3a2d12);--grey:light-dark(#9aa0a6,#6c727a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Semi Condensed","Arial Narrow",Inter,sans-serif;font-weight:600;line-height:1.1;margin:0}
+h1{font-size:clamp(30px,4vw,44px);text-wrap:balance}h2{font-size:24px;margin-bottom:6px}h3{font-size:18px;margin-bottom:6px}
+p{margin:6px 0 10px;max-width:72ch}.mute{color:var(--mute)}.small{font-size:13px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+header{background:var(--belt);color:var(--onbelt);padding:22px max(4vw,16px) 0}
+header .sub{color:#c9c6bf;margin:8px 0 2px;max-width:80ch}header .team{color:#9d9a93;font-size:13px}
+.belt{height:14px;margin-top:16px;background:repeating-linear-gradient(90deg,#2b2f34 0 26px,#1d2024 26px 30px)}
+nav{display:flex;gap:4px;overflow-x:auto;margin-top:14px}
+nav a{flex:none;color:#d8d5ce;text-decoration:none;padding:10px 14px;border-radius:8px 8px 0 0;font-weight:500;font-size:14px}
+nav a[aria-current=page]{background:var(--bg);color:var(--ink)}nav a:focus-visible{outline:2px solid var(--accent)}
+.wrap{display:grid;grid-template-columns:320px minmax(0,1fr);gap:20px;padding:20px max(2vw,12px) 40px;max-width:1500px;margin:0 auto}
+aside{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 14px 14px}
+aside details{border-bottom:1px solid var(--line);padding:6px 0}aside details:last-of-type{border:0}
+aside summary{cursor:pointer;font-weight:600;font-family:"Barlow Semi Condensed",Inter,sans-serif;font-size:17px;padding:6px 0;list-style:none;display:flex;justify-content:space-between}
+aside summary::after{content:"+";color:var(--mute)}aside details[open]>summary::after{content:"−"}
+.ctl{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:2px 8px;align-items:center;margin:8px 0}
+.ctl label{font-size:13px;color:var(--mute);grid-column:1/-1;display:flex;justify-content:space-between;gap:6px}
+.ctl input[type=range]{width:100%;accent-color:var(--accent);height:28px}
+.ctl input[type=number],select{font:inherit;font-size:15px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--ink);width:100%}
+select{min-height:40px}.ctl.sel{grid-template-columns:1fr}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+button{font:inherit;font-size:14px;font-weight:500;border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer}
+button:hover{border-color:var(--mute)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button.on{background:var(--steelBg);border-color:var(--steel)}
+.view{display:none}.view.on{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;margin-bottom:16px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi b{display:block;font-family:"Barlow Semi Condensed",Inter,sans-serif;font-size:clamp(24px,2.6vw,32px);font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px;color:var(--mute)}.kpi .t{font-size:13px;color:var(--ink);font-weight:500;display:block;margin-bottom:2px}
+.kpi.bad{border-color:var(--accent);background:var(--accentBg)}.kpi.warn{border-color:var(--warn);background:var(--warnBg)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}
+.fig{position:relative;min-height:300px}.fig.tall{min-height:360px}.fig.short{min-height:230px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin-top:6px}
+.legend i{display:inline-block;width:16px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.12);display:none;z-index:2}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}td.r,th.r{text-align:right}
+.scroll{overflow-x:auto}
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;white-space:nowrap}
+.b-ok{background:var(--okBg);color:var(--ok)}.b-bad{background:var(--accentBg);color:var(--accent)}.b-warn{background:var(--warnBg);color:var(--warn)}.b-info{background:var(--steelBg);color:var(--steel)}
+.facts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.facts span{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:13px}
+.sweeps{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-bottom:14px}
+.sweeps button{text-align:left;padding:10px 12px;line-height:1.3}.sweeps button small{display:block;color:var(--mute);font-weight:400;font-size:12px;margin-top:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.row>*{flex:1 1 140px}
+.note{border-left:3px solid var(--steel);border-radius:0;padding:4px 12px;background:var(--steelBg);margin:10px 0;font-size:14px}
+.prog{font-size:13px;color:var(--steel);min-height:20px}
+footer{padding:24px max(4vw,16px);color:var(--mute);font-size:13px;border-top:1px solid var(--line)}
+code{font-size:13px;overflow-wrap:anywhere}.eq{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:var(--panel2);padding:2px 6px;border-radius:6px}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}aside{position:static;max-height:none;order:2}main{order:1}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.pod{transition:transform .4s ease}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+  <h1>Idler Pod Sensor Lab</h1>
+  <p class="sub">Design and simulation of a belt-riding vibration pod that finds the failing idler on a conveyor. Change the sensor, the electronics, the conveyor and the fault, and watch what the pod sees.</p>
+  <div class="team">Sensing Technology design project · Anas Ahmed (58-0399) · Mohamed Wael (58-2204) · Ahmed ElAfandy (58-5317)</div>
+  <nav id="tabs">
+    <a href="#sensor">1 · Sensor design</a><a href="#conveyor">2 · On the conveyor</a><a href="#sweeps">3 · Parameter sweeps</a><a href="#campaign">4 · Test campaign</a><a href="#validation">5 · Validation</a><a href="#theory">Model &amp; sources</a>
+  </nav>
+</header>
+
+<div class="wrap">
+<aside id="controls" aria-label="Parameters"></aside>
+<main>
+
+<section class="view" id="v-sensor">
+  <div class="kpis" id="sensorKpis"></div>
+  <div class="grid2">
+    <div class="card"><h3>Frequency response of the measurement chain</h3>
+      <p class="small mute">How strongly each part passes a vibration of a given frequency (1 = unchanged). The shaded band is where roller faults live; the belt removes most of what lies above it.</p>
+      <div class="fig" id="figResp"></div><div class="legend" id="legResp"></div></div>
+    <div class="card"><h3 id="insideTitle">Inside the sensor at the peak bump</h3>
+      <p class="small mute" id="insideText"></p>
+      <div class="fig short" id="figInside"></div></div>
+  </div>
+  <div class="card"><h3>Requirements check</h3>
+    <p class="small mute">What this application asks of the sensor, and whether the current design meets it.</p>
+    <div class="scroll"><table class="stack" id="reqTable"></table></div></div>
+  <div class="card"><h3>Candidate sensors against the requirements</h3>
+    <p class="small mute">Our custom design next to two commercial accelerometers, all at the current readout bandwidth, bump size and conveyor. A requirement not met here is a design finding (for example, the LSM6DS3 at ±16 g is too noisy), not an error in the simulator.</p>
+    <div class="scroll"><table class="stack" id="candTable"></table></div></div>
+</section>
+
+<section class="view" id="v-conveyor">
+  <div class="card"><h3>The pod on one carry run</h3>
+    <div class="fig short" id="figStrip" style="min-height:150px"></div>
+    <div class="facts" id="convFacts"></div></div>
+  <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="flex:2 1 260px">What the pod measures</h3>
+      <div style="flex:0 0 auto;display:flex;gap:6px"><button id="zAll" class="on">Whole run</button><button id="zFault">Zoom on fault</button><button id="newLap">New lap</button></div></div>
+    <p class="small mute">Grey: acceleration acting on the pod. Blue: what the pod records after the sensor, electronics and sampling. Dots: roller crossings the pod counted.</p>
+    <div class="fig tall" id="figTime"></div><div class="legend" id="legTime"></div></div>
+  <div class="grid2">
+    <div class="card"><h3>Roller scores</h3><p class="small mute" id="scoreText"></p>
+      <div class="fig" id="figScores"></div><div class="legend" id="legScores"></div><div class="prog" id="avgProg"></div></div>
+    <div class="card"><h3>Spectrum: faulty roller vs a healthy neighbour</h3><p class="small mute" id="specText"></p>
+      <div class="fig" id="figSpec"></div><div class="legend" id="legSpec"></div></div>
+  </div>
+</section>
+
+<section class="view" id="v-sweeps">
+  <div class="card"><h3>Ready-made sweeps</h3><p class="small mute">A sweep changes one setting step by step while everything else stays as set on the left, and records the result each time.</p>
+    <div class="sweeps" id="sweepBtns"></div>
+    <details><summary class="small" style="cursor:pointer">Build your own sweep</summary>
+      <div class="row" style="margin-top:10px">
+        <div><label class="small mute" for="swP">Setting</label><select id="swP"></select></div>
+        <div><label class="small mute" for="swFrom">From</label><input id="swFrom" type="number" step="any"></div>
+        <div><label class="small mute" for="swTo">To</label><input id="swTo" type="number" step="any"></div>
+        <div><label class="small mute" for="swN">Points</label><input id="swN" type="number" min="3" max="25" value="9"></div>
+        <div><label class="small mute" for="swY1">Result (left axis)</label><select id="swY1"></select></div>
+        <div><label class="small mute" for="swY2">Result (right axis)</label><select id="swY2"></select></div>
+        <div style="flex:0 0 auto"><button class="primary" id="swRun">Run sweep</button></div>
+      </div></details></div>
+  <div class="card"><h3 id="swTitle">Pick a sweep above</h3><p id="swWhat" class="mute"></p>
+    <div class="fig tall" id="figSweep"></div><div class="legend" id="legSweep"></div><div class="prog" id="swProg"></div>
+    <div class="note" id="swFind" style="display:none"></div>
+    <div class="row" style="justify-content:flex-end"><button id="swCopy" style="flex:0 0 auto">Copy table as CSV</button></div>
+    <div class="scroll"><table id="swTable"></table></div></div>
+</section>
+
+<section class="view" id="v-campaign">
+  <div class="card"><h3>Virtual test campaign</h3>
+    <p>Runs the conveyor for many laps with fresh random vibration and noise each lap, then asks: after averaging N laps, does the pod flag the faulty roller, name it correctly, and stay quiet about the healthy ones? Uses everything set on the left.</p>
+    <div class="row">
+      <div><label class="small mute" for="cLaps">Laps to simulate</label><select id="cLaps"><option>40</option><option>80</option><option selected>120</option><option>200</option></select></div>
+      <div><label class="small mute" for="cMode">Fault position</label><select id="cMode"><option value="one">Roller set on the left</option><option value="all">Every roller in turn</option></select></div>
+      <div style="flex:0 0 auto"><button class="primary" id="cRun">Run campaign</button></div>
+    </div><div class="prog" id="cProg"></div></div>
+  <div class="kpis" id="cKpis"></div>
+  <div class="card"><h3>Detection versus laps averaged</h3><p class="small mute">Bootstrap over the simulated laps (300 resamples per point). Targets from Milestone 2: detection ≥ 90 %, correct roller ≥ 95 %, fewer than 1 false alarm per 100 laps.</p>
+    <div class="fig tall" id="figCamp"></div><div class="legend" id="legCamp"></div>
+    <div class="scroll"><table id="cTable"></table></div></div>
+</section>
+
+<section class="view" id="v-validation">
+  <div class="card"><h3>A · Sensor model against the instructor's Sensor Lab Studio</h3>
+    <p class="small mute">Same inputs as the reference app's default mechanical sensor (m = 1 mg, k = 100 N/m, ζ = 0.7, d0 = 2 µm, V_b = 2.5 V, G = 2.5, e_n = 12 µV/√Hz, 100 Hz, β = 2, ±5 g). Reference values read from sensor-lab-studio.streamlit.app on 29 Nov 2026. Independent of the sliders.</p>
+    <div class="scroll"><table class="stack" id="valA"></table></div></div>
+  <div class="card"><h3>B · Implementation checks</h3><p class="small mute">The time-domain simulator must reproduce the closed-form numbers it is built on.</p>
+    <div class="scroll"><table class="stack" id="valB"></table></div></div>
+  <div class="card"><h3>C · Inputs taken from published measurements</h3><p class="small mute">Nothing here passes or fails: these inputs were set from the papers, so they cannot also be used to check the simulator. The status says where each one came from.</p>
+    <div class="scroll"><table class="stack" id="valC"></table></div></div>
+  <div class="card"><h3>D · Limits: what this simulator does not prove</h3><p class="small mute">Not failures: these are the parts no published data could check, listed so the report states them openly.</p><ul id="valD"></ul></div>
+</section>
+
+<section class="view" id="v-theory">
+  <div class="card"><h3>Signal chain</h3>
+    <div class="fig short" id="figChain" style="min-height:120px"></div>
+    <p>Each roller vibrates (rotation at f_r = v/(πD), broadband rolling noise, plus a fault if it has one). That vibration reaches the pod through the belt, weakening with distance, and the belt filters out content above about 200 Hz. The pod also takes a direct bump at every roller crossing and always feels gravity. The sensor converts acceleration to a voltage, the electronics filter it and add noise, and the converter samples it. The pod's software then counts crossings, cuts a window around each roller, scores it and averages each roller over laps.</p></div>
+  <div class="card"><h3>Equations</h3><div class="scroll"><table class="stack" id="eqTable"></table></div></div>
+  <div class="card"><h3>Assumptions and where each number comes from</h3><div class="scroll"><table class="stack" id="asTable"></table></div></div>
+  <div class="card"><h3>References</h3><ol id="refs" class="small"></ol></div>
+</section>
+</main>
+</div>
+<footer>Idler Pod Sensor Lab · GUC Sensing Technology design project, Milestone 3 (design &amp; simulation). Physics models are simplified; amplitudes of roller vibration, faults and bumps are assumptions marked as such on the Model &amp; sources tab.
+<div style="margin-top:10px"><button id="copySrc" style="font-size:13px;min-height:36px">Copy this page's HTML</button> <span id="copySrcMsg" class="small"></span><textarea id="srcBox" readonly style="display:none;width:100%;height:120px;margin-top:8px;font:12px ui-monospace,monospace;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:8px" aria-label="Page HTML"></textarea></div></footer>
+
+<script>
+// Idler Pod Sensor Lab — physics + simulation engine (no DOM)
+const Engine = (() => {
+  const G0 = 9.80665, KB = 1.380649e-23;
+
+  // ---------- random ----------
+  function rng(seed) {
+    let a = seed >>> 0;
+    const u = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    let spare = null;
+    const n = () => { if (spare !== null) { const s = spare; spare = null; return s; } let x, y, r; do { x = 2 * u() - 1; y = 2 * u() - 1; r = x * x + y * y; } while (r >= 1 || r === 0); const f = Math.sqrt(-2 * Math.log(r) / r); spare = y * f; return x * f; };
+    return { u, n };
+  }
+
+  // ---------- biquads (RBJ, bilinear with prewarp) ----------
+  function biquad(type, f0, Q, fs) {
+    const w = 2 * Math.PI * f0 / fs, c = Math.cos(w), s = Math.sin(w), al = s / (2 * Q);
+    let b0, b1, b2; const a0 = 1 + al, a1 = -2 * c, a2 = 1 - al;
+    if (type === 'lp') { b0 = (1 - c) / 2; b1 = 1 - c; b2 = (1 - c) / 2; }
+    else if (type === 'bp') { b0 = al; b1 = 0; b2 = -al; }
+    else if (type === 'hp') { b0 = (1 + c) / 2; b1 = -(1 + c); b2 = (1 + c) / 2; }
+    return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 };
+  }
+  function filt(f, x) {
+    const y = new Float64Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < x.length; i++) { const v = f.b0 * x[i] + f.b1 * x1 + f.b2 * x2 - f.a1 * y1 - f.a2 * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v; }
+    return y;
+  }
+  // low-pass that degrades to pass-through when the corner is above ~0.45 fs
+  function lpOrPass(x, f0, Q, fs) { return f0 >= 0.45 * fs ? Float64Array.from(x) : filt(biquad('lp', f0, Q, fs), x); }
+
+  // ---------- sensor models ----------
+  const CHIPS = {
+    adxl1002: { name: 'ADXL1002', axes: 1, ranges: [50], density: { 50: 25e-6 }, mVg: 40, f0: 21000, zeta: 0.02, bw3: 11000, digital: false,
+      src: 'Analog Devices ADXL1001/ADXL1002 datasheet' },
+    lsm6ds3: { name: 'LSM6DS3', axes: 3, ranges: [2, 4, 8, 16], density: { 2: 90e-6, 4: 90e-6, 8: 110e-6, 16: 180e-6 }, lsb_mg: { 2: 0.061, 4: 0.122, 8: 0.244, 16: 0.488 }, digital: true,
+      src: 'STMicroelectronics LSM6DS3 datasheet (high-performance mode)' }
+  };
+
+  // custom capacitive MEMS: matches the instructor's Sensor Lab Studio equations
+  function custom(p) {
+    const m = p.m_mg * 1e-6, k = p.k, z = p.zeta, d0 = p.d0_um * 1e-6, T = 273.15 + (p.T ?? 25);
+    const w0 = Math.sqrt(k / m), f0 = w0 / (2 * Math.PI), Q = 1 / (2 * z), c = 2 * z * Math.sqrt(k * m);
+    const Smech = m * G0 / k;                        // m per g
+    const SV = p.G * p.Vb * Smech / d0;              // V per g (linear)
+    const xOf = a => {                               // cubic-stiffening spring: k x (1 + beta (x/d0)^2) = m a g
+      const F = m * a * G0; if (!p.beta) return F / k;
+      let lo = -d0 * 50, hi = d0 * 50;
+      for (let i = 0; i < 80; i++) { const x = (lo + hi) / 2; if (k * x * (1 + p.beta * (x / d0) ** 2) - F > 0) hi = x; else lo = x; }
+      return (lo + hi) / 2;
+    };
+    // 41-level noise-free calibration over the measurand range (as the reference app)
+    const n = 41, amin = p.amin ?? -5, amax = p.amax ?? 5; let sx = 0, sy = 0, sxx = 0, sxy = 0; const xs = [], ys = [];
+    for (let i = 0; i < n; i++) { const a = amin + (amax - amin) * i / (n - 1), v = p.G * p.Vb * xOf(a) / d0 * 1e3; xs.push(a); ys.push(v); sx += a; sy += v; sxx += a * a; sxy += a * v; }
+    const Sfit = (n * sxy - sx * sy) / (n * sxx - sx * sx), off = (sy - Sfit * sx) / n;
+    let maxdev = 0; for (let i = 0; i < n; i++) maxdev = Math.max(maxdev, Math.abs(ys[i] - (Sfit * xs[i] + off)));
+    const FS = Sfit * (amax - amin), NL = 100 * maxdev / FS;
+    const brown = Math.sqrt(4 * KB * T * w0 / (m * Q)) / G0;          // g/rtHz
+    const elecV = p.en_uV * 1e-6 * p.G;                                 // V/rtHz at output
+    const elec = elecV / SV;                                            // g/rtHz
+    const densityV = Math.sqrt(elecV ** 2 + (brown * SV) ** 2);         // V/rtHz
+    const noise_mV = densityV * Math.sqrt(p.bw) * 1e3;
+    const density_g = densityV / SV;
+    const bw3 = bw3dB(f0, z);
+    const totalLimit = 0.3 * d0 * k / (m * G0);                          // g at x/d0 = 0.3 (linear, as reference)
+    const xmaxRatio = Math.max(Math.abs(amin), Math.abs(amax)) * Smech / d0;
+    return { kind: 'custom', name: 'Custom MEMS design', m, k, zeta: z, d0, f0, Q, c, Smech, SV, S_mVg: SV * 1e3, Sfit, FS, NL, brown, elec, density_g,
+      noise_mV, noise_g: noise_mV / (SV * 1e3), LOD: 3 * noise_mV / Sfit, bw3, totalLimit, xmaxRatio, xOf,
+      range: totalLimit, rangeLabel: 'pull-in limit (x/d0 = 0.3)' };
+  }
+  function bw3dB(f0, z) { // frequency where |H|/H(0) falls to 1/sqrt2 (first crossing from below)
+    const g = r => 1 / Math.sqrt((1 - r * r) ** 2 + (2 * z * r) ** 2);
+    let lo = 0.01, hi = 100; if (g(hi) > 0.7071) return Infinity;
+    // scan up to the last crossing
+    let r = 0.01, prev = g(r); for (r = 0.02; r < 100; r *= 1.02) { const v = g(r); if (prev >= 0.7071 && v < 0.7071) { lo = r / 1.02; hi = r; } prev = v; }
+    for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (g(m) > 0.7071) lo = m; else hi = m; }
+    return f0 * (lo + hi) / 2;
+  }
+  function chip(key, range, bw) {
+    const c = CHIPS[key]; const r = range && c.ranges.includes(range) ? range : c.ranges[c.ranges.length - 1];
+    const d = c.density[r]; const noise_g = d * Math.sqrt(bw);
+    return { kind: 'chip', key, name: c.name, f0: c.f0 || Infinity, zeta: c.zeta || 0.7, density_g: d, noise_g, range: r, rangeLabel: 'full-scale range',
+      S_mVg: c.mVg || null, lsb_mg: c.digital ? c.lsb_mg[r] : null, noise_mV: c.mVg ? noise_g * c.mVg : null, LOD: 3 * noise_g, bw3: c.bw3 || null, totalLimit: r, src: c.src };
+  }
+  function sensorFrom(P) {
+    if (P.sensor === 'custom') return custom({ m_mg: P.m_mg, k: P.k, zeta: P.zeta, d0_um: P.d0_um, Vb: P.Vb, G: P.G, en_uV: P.en_uV, bw: P.bw, beta: P.beta, T: 25, amin: -P.calRange, amax: P.calRange });
+    return chip(P.sensor, P.lsmRange, P.bw);
+  }
+
+  // magnitude responses (normalised to DC = 1)
+  const magSensor = (f, f0, z) => { if (!isFinite(f0)) return 1; const r = f / f0; return 1 / Math.sqrt((1 - r * r) ** 2 + (2 * z * r) ** 2); };
+  const magBelt = (f, fb, zb) => magSensor(f, fb, zb);
+  const magReadout = (f, bw) => 1 / Math.sqrt(1 + (f / bw) ** 4);
+
+  // ---------- conveyor kinematics ----------
+  function kin(P) {
+    const fr = P.v / (Math.PI * P.D), fd = P.cDefect * fr, W = P.s / P.v;
+    const carry = P.N * P.s, lapLen = 2 * carry, lapT = lapLen / P.v;
+    return { fr, fd, W, turnsPerWindow: P.s / (Math.PI * P.D), carry, lapLen, lapT, lapsPerHour: 3600 / lapT,
+      drumG: P.v ** 2 / (P.Ddrum / 2) / G0, Tb: Math.min(0.02, Math.max(0.002, 0.012 / P.v)) };
+  }
+
+  // ---------- one carry-run pass, time domain ----------
+  // returns sampled pod output (g), plus truth arrays for plotting
+  function simulatePass(P, S, opt = {}) {
+    const fs = opt.fs || 8000, K = kin(P), T = K.carry / P.v, n = Math.ceil(T * fs);
+    const R = rng((P.seed * 7919 + (opt.lap || 0) * 104729) >>> 0);
+    const Rr = rng(P.seed * 31337 >>> 0);                  // per-roller fixed spread (same every lap)
+    const amp = []; for (let i = 0; i < P.N; i++) amp.push(P.healthy * Math.max(0.2, 1 + P.spread * Rr.n()));
+    const xr = i => (i + 0.5) * P.s;                        // roller positions along carry run
+    const src = new Float64Array(n);                          // vibration arriving through the belt (before belt filter)
+    const lam = P.lambda, reach = 5 * lam, dt = 1 / fs;
+    const fk = P.faultType === 'none' ? -1 : P.faultRoller - 1, sev = P.severity;
+    const bpBroad = biquad('bp', 70, 0.6, fs);
+    for (let i = 0; i < P.N; i++) {
+      const t0 = Math.max(0, (xr(i) - reach) / P.v), t1 = Math.min(T, (xr(i) + reach) / P.v);
+      const i0 = Math.floor(t0 * fs), i1 = Math.min(n, Math.ceil(t1 * fs)); if (i1 <= i0) continue;
+      const L = i1 - i0, sig = new Float64Array(L);
+      const isF = i === fk, rot = !(isF && P.faultType === 'seized'), slow = isF && P.faultType === 'braked' ? 0.6 : 1;
+      const ph1 = R.u() * 2 * Math.PI, ph2 = R.u() * 2 * Math.PI, a = amp[i];
+      // broadband rolling noise (band 20-150 Hz)
+      const wn = new Float64Array(L); for (let j = 0; j < L; j++) wn[j] = R.n();
+      let bb = filt(bpBroad, wn); let bbr = 0; for (let j = 0; j < L; j++) bbr += bb[j] * bb[j]; bbr = Math.sqrt(bbr / L) || 1;
+      for (let j = 0; j < L; j++) {
+        const t = (i0 + j) * dt;
+        let v = 0.5 * a * bb[j] / bbr;
+        if (rot) v += a * (Math.sin(2 * Math.PI * K.fr * slow * t + ph1) + 0.5 * Math.sin(4 * Math.PI * K.fr * slow * t + ph2));
+        sig[j] = v;
+      }
+      if (isF && sev > 0) {
+        if (P.faultType === 'bearing') {
+          const A = 0.6 * sev, tau = 0.008, fres = P.fRes; let tj = R.u() / K.fd;
+          while (tj < T) {
+            if (tj >= t0 - 0.05 && tj <= t1) {
+              const j0 = Math.max(0, Math.floor((tj - t0) * fs)); const amp1 = A * (0.8 + 0.4 * R.u());
+              for (let j = j0; j < L; j++) { const tt = (i0 + j) * dt - tj; if (tt < 0) continue; if (tt > 6 * tau) break; sig[j] += amp1 * Math.exp(-tt / tau) * Math.sin(2 * Math.PI * fres * tt); }
+            }
+            tj += (1 / K.fd) * (1 + 0.01 * R.n());
+          }
+        } else {
+          const rmsT = (P.faultType === 'braked' ? 0.06 : 0.08) * sev;
+          const w2 = new Float64Array(L); for (let j = 0; j < L; j++) w2[j] = R.n();
+          const f2 = filt(biquad('bp', 50, 0.7, fs), w2); let r2 = 0; for (let j = 0; j < L; j++) r2 += f2[j] * f2[j]; r2 = Math.sqrt(r2 / L) || 1;
+          for (let j = 0; j < L; j++) sig[j] += rmsT * f2[j] / r2;
+        }
+      }
+      for (let j = 0; j < L; j++) { const d = P.v * (i0 + j) * dt - xr(i); src[i0 + j] += Math.exp(-Math.abs(d) / lam) * sig[j]; }
+    }
+    // belt transmissibility (2nd-order low-pass)
+    const belt = filt(biquad('lp', P.fBelt, 1 / (2 * P.zBelt), fs), src);
+    // local crossing bumps (act directly on the pod) + gravity
+    const acc = new Float64Array(n);
+    for (let j = 0; j < n; j++) acc[j] = belt[j] + (P.gravity ? 1 : 0);
+    const cross = [];
+    for (let i = 0; i < P.N; i++) {
+      const tc = xr(i) / P.v; cross.push(tc);
+      const A = P.bump * (i === fk && P.faultType === 'seized' ? 1 + sev : 1), Tb = K.Tb;
+      const j0 = Math.floor(tc * fs), j1 = Math.min(n, j0 + Math.ceil((Tb + 0.08) * fs));
+      for (let j = j0; j < j1; j++) { const tt = j * dt - tc; if (tt < 0) continue;
+        acc[j] += tt < Tb ? A * Math.sin(Math.PI * tt / Tb) : 0.3 * A * Math.exp(-(tt - Tb) / 0.012) * Math.sin(2 * Math.PI * 70 * (tt - Tb)); }
+    }
+    // sensor dynamics + range / pull-in
+    let sens;
+    if (S.kind === 'custom') sens = lpOrPass(acc, S.f0, S.Q, fs);
+    else sens = Float64Array.from(acc);                     // chips: resonance far above band
+    let peakIn = 0, clipped = 0, hit = false;
+    for (let j = 0; j < n; j++) peakIn = Math.max(peakIn, Math.abs(sens[j]));
+    if (S.kind === 'custom') {
+      // beyond x/d0 = 0.3 the weight snaps onto the plate (pull-in): output sits at the rail
+      const lim = S.totalLimit, rail = S.d0 / S.Smech;
+      for (let j = 0; j < n; j++) { if (Math.abs(sens[j]) >= lim) { sens[j] = Math.sign(sens[j]) * rail; clipped++; hit = true; } }
+    } else {
+      for (let j = 0; j < n; j++) { if (Math.abs(sens[j]) > S.range) { sens[j] = Math.sign(sens[j]) * S.range; clipped++; } }
+    }
+    // readout filter + noise (noise scaled so rms = density * sqrt(bw), as the static model)
+    const lpR = f => lpOrPass(f, P.bw, Math.SQRT1_2, fs);
+    const sig = lpR(sens);
+    const wn = new Float64Array(n); for (let j = 0; j < n; j++) wn[j] = R.n();
+    const nf = lpR(wn); let nr = 0; for (let j = 0; j < n; j++) nr += nf[j] * nf[j]; nr = Math.sqrt(nr / n) || 1;
+    const sigN = S.density_g * Math.sqrt(P.bw);
+    // sampling
+    const m = Math.floor(T * P.odr), out = new Float64Array(m), tOut = new Float64Array(m);
+    for (let k = 0; k < m; k++) { const j = Math.min(n - 1, Math.round(k / P.odr * fs)); let y = sig[j] + sigN * nf[j] / nr;
+      if (S.lsb_mg) y = Math.round(y / (S.lsb_mg / 1000)) * (S.lsb_mg / 1000);
+      out[k] = y; tOut[k] = k / P.odr; }
+    return { t: tOut, y: out, fs, n, T, cross, peakIn, clipped, hit, input: opt.keepInput ? acc : null, K };
+  }
+
+  // ---------- pod brain: count crossings, window, features ----------
+  function analysePass(sim, P) {
+    const y = sim.y, m = y.length, fsO = P.odr, K = kin(P);
+    let mean = 0; for (let k = 0; k < m; k++) mean += y[k]; mean /= m;
+    const z = new Float64Array(m); for (let k = 0; k < m; k++) z[k] = y[k] - mean;
+    // crossing detection: strongest positive peak in each refractory span, threshold relative to the strong peaks
+    const refr = Math.max(1, Math.round(0.6 * K.W * fsO));
+    const peaks = [];
+    let k = 0;
+    while (k < m) { let best = k; const end = Math.min(m, k + refr); for (let j = k; j < end; j++) if (z[j] > z[best]) best = j; peaks.push(best); k = end; }
+    // merge peaks closer than refr
+    const cand = []; for (const p of peaks) { if (cand.length && p - cand[cand.length - 1] < refr) { if (z[p] > z[cand[cand.length - 1]]) cand[cand.length - 1] = p; } else cand.push(p); }
+    const hs = cand.map(p => z[p]).sort((a, b) => b - a); const ref = hs[Math.min(hs.length - 1, Math.floor(hs.length * 0.1))] || 0;
+    const det = cand.filter(p => z[p] > 0.4 * ref);
+    // windows
+    const half = Math.round(0.5 * K.W * fsO), ex = Math.round((K.Tb + 0.03) * fsO);
+    const feats = det.map(c => { let s2 = 0, s4 = 0, cnt = 0, pk = 0;
+      for (let j = Math.max(0, c - half); j < Math.min(m, c + half); j++) { if (Math.abs(j - c) <= ex) continue; const v = z[j]; s2 += v * v; cnt++; }
+      const rms = Math.sqrt(s2 / Math.max(1, cnt));
+      for (let j = Math.max(0, c - half); j < Math.min(m, c + half); j++) { if (Math.abs(j - c) <= ex) continue; const v = z[j] / (rms || 1); s4 += v ** 4; pk = Math.max(pk, Math.abs(z[j])); }
+      return { rms, kurt: s4 / Math.max(1, cnt), crest: pk / (rms || 1), at: c / fsO }; });
+    return { count: det.length, det: det.map(c => c / fsO), feats };
+  }
+
+  // ---------- averaging + alarms ----------
+  const median = a => { const s = [...a].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : 0.5 * (s[h - 1] + s[h]); };
+  // anomaly score = the larger of (RMS / line median) and (kurtosis / line median); alarm when score > 1 + thr
+  function alarms(meanRms, meanKurt, thr) {
+    const mr = median(meanRms), mk = median(meanKurt);
+    const rr = meanRms.map(v => v / mr), kr = meanKurt.map(v => v / mk), score = rr.map((v, i) => Math.max(v, kr[i]));
+    return { rr, kr, score, flag: score.map(r => r > 1 + thr) };
+  }
+
+  // simulate many laps -> per-lap feature matrix (valid laps only)
+  function runLaps(P, S, laps, onProgress) {
+    const rows = []; let bad = 0, hits = 0, clip = 0;
+    for (let l = 0; l < laps; l++) {
+      const sim = simulatePass(P, S, { lap: l + 1, fs: 8000 }); const an = analysePass(sim, P);
+      if (sim.hit) hits++; if (sim.clipped) clip++;
+      if (an.count !== P.N) { bad++; continue; }
+      rows.push({ rms: an.feats.map(f => f.rms), kurt: an.feats.map(f => f.kurt) });
+      if (onProgress) onProgress(l + 1, laps);
+    }
+    return { rows, bad, hits, clip, laps };
+  }
+  // bootstrap detection metrics vs number of laps averaged
+  function evaluate(rows, P, Ns, B = 300, seed = 5) {
+    const R = rng(seed), out = []; if (!rows.length) return Ns.map(N => ({ N, det: NaN, loc: NaN, fa: NaN }));
+    const fk = P.faultType === 'none' ? -1 : P.faultRoller - 1;
+    for (const N of Ns) {
+      let det = 0, loc = 0, fa = 0;
+      for (let b = 0; b < B; b++) {
+        const ar = new Float64Array(P.N), ak = new Float64Array(P.N);
+        for (let i = 0; i < N; i++) { const r = rows[Math.floor(R.u() * rows.length)]; for (let j = 0; j < P.N; j++) { ar[j] += r.rms[j]; ak[j] += r.kurt[j]; } }
+        const A = alarms(Array.from(ar, v => v / N), Array.from(ak, v => v / N), P.thr);
+        let best = 0; for (let j = 1; j < P.N; j++) if (A.score[j] > A.score[best]) best = j;
+        if (fk >= 0 && A.flag[fk]) det++;
+        if (fk >= 0 && A.flag[fk] && best === fk) loc++;
+        for (let j = 0; j < P.N; j++) if (j !== fk && A.flag[j]) fa++;
+      }
+      out.push({ N, det: fk >= 0 ? det / B : NaN, loc: fk >= 0 ? loc / B : NaN, fa: fa / B });
+    }
+    return out;
+  }
+
+  // amplitude spectrum (Hann) of a real signal
+  function spectrum(x, fs) {
+    let N = 1; while (N < x.length) N <<= 1; const re = new Float64Array(N), im = new Float64Array(N);
+    let mean = 0; for (const v of x) mean += v; mean /= x.length;
+    for (let i = 0; i < x.length; i++) re[i] = (x[i] - mean) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (x.length - 1)));
+    for (let i = 1, j = 0; i < N; i++) { let bit = N >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+    for (let len = 2; len <= N; len <<= 1) { const a = -2 * Math.PI / len, wr = Math.cos(a), wi = Math.sin(a);
+      for (let i = 0; i < N; i += len) { let cr = 1, ci = 0; for (let j = 0; j < len / 2; j++) { const ur = re[i + j], ui = im[i + j], vr = re[i + j + len / 2] * cr - im[i + j + len / 2] * ci, vi = re[i + j + len / 2] * ci + im[i + j + len / 2] * cr;
+        re[i + j] = ur + vr; im[i + j] = ui + vi; re[i + j + len / 2] = ur - vr; im[i + j + len / 2] = ui - vi; const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t; } } }
+    const f = [], A = []; for (let i = 0; i <= N / 2; i++) { f.push(i * fs / N); A.push(2 * Math.hypot(re[i], im[i]) / (x.length * 0.5)); }
+    return { f, A };
+  }
+
+  return { G0, CHIPS, median, rng, biquad, filt, custom, chip, sensorFrom, bw3dB, magSensor, magBelt, magReadout, kin, simulatePass, analysePass, alarms, runLaps, evaluate, spectrum };
+})();
+if (typeof module !== 'undefined') module.exports = Engine;
+
+</script>
+<script>
+{
+const E = Engine, $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (v, d = 3) => { if (v === null || v === undefined || Number.isNaN(v)) return '–'; if (!isFinite(v)) return '∞'; const a = Math.abs(v);
+  if (a !== 0 && (a < 1e-3 || a >= 1e5)) return v.toExponential(2); return String(+v.toPrecision(d)); };
+const pct = v => Number.isNaN(v) ? '–' : Math.round(v * 100) + ' %';
+
+// ---------------- parameters ----------------
+const DEF = { sensor:'custom', lsmRange:16, m_mg:1, k:100, zeta:0.7, d0_um:2, Vb:2.5, G:2.5, en_uV:12, beta:2, calRange:5,
+  bw:500, odr:1666, v:1.3, D:0.133, s:0.95, N:8, bump:1.5, Ddrum:0.4, faultType:'bearing', faultRoller:5, severity:0.3,
+  nAvg:20, thr:0.5, healthy:0.03, spread:0.1, lambda:0.15, fBelt:200, zBelt:0.4, cDefect:3.3, fRes:120, gravity:1, seed:1 };
+const GROUPS = [
+  { id:'g-sensor', name:'Sensor', open:true, items:[
+    { k:'sensor', label:'Sensor', type:'select', opts:[['custom','Custom MEMS design'],['adxl1002','ADXL1002 (1-axis, ±50 g)'],['lsm6ds3','LSM6DS3 (IMU, z-axis only)']] },
+    { k:'lsmRange', label:'LSM6DS3 range', type:'select', opts:[[2,'±2 g'],[4,'±4 g'],[8,'±8 g'],[16,'±16 g']], show:P=>P.sensor==='lsm6ds3', num:true },
+    { k:'k', label:'Spring stiffness k', unit:'N/m', min:5, max:1000, step:1, log:true, show:P=>P.sensor==='custom' },
+    { k:'m_mg', label:'Proof mass m', unit:'mg', min:0.1, max:5, step:0.05, show:P=>P.sensor==='custom' },
+    { k:'zeta', label:'Damping ratio ζ', unit:'', min:0.05, max:2, step:0.01, show:P=>P.sensor==='custom' },
+    { k:'d0_um', label:'Electrode gap d0', unit:'µm', min:0.5, max:6, step:0.1, show:P=>P.sensor==='custom' },
+    { k:'Vb', label:'Bias voltage V_b', unit:'V', min:0.5, max:10, step:0.05, show:P=>P.sensor==='custom' },
+    { k:'G', label:'Readout gain G', unit:'', min:0.5, max:20, step:0.1, show:P=>P.sensor==='custom' },
+    { k:'en_uV', label:'Amplifier noise e_n', unit:'µV/√Hz', min:1, max:100, step:0.5, show:P=>P.sensor==='custom' },
+    { k:'beta', label:'Spring stiffening β', unit:'', min:0, max:20, step:0.5, show:P=>P.sensor==='custom' },
+    { k:'calRange', label:'Calibration range ±', unit:'g', min:1, max:20, step:0.5, show:P=>P.sensor==='custom' } ]},
+  { id:'g-elec', name:'Electronics', open:true, items:[
+    { k:'bw', label:'Readout bandwidth', unit:'Hz', min:20, max:4000, step:1, log:true },
+    { k:'odr', label:'Sampling rate', type:'select', opts:[[208,'208 Hz'],[416,'416 Hz'],[833,'833 Hz'],[1666,'1666 Hz'],[3332,'3332 Hz'],[6664,'6664 Hz']], num:true } ]},
+  { id:'g-conv', name:'Conveyor', open:true, items:[
+    { k:'v', label:'Belt speed', unit:'m/s', min:0.2, max:4, step:0.05 },
+    { k:'D', label:'Roller diameter', unit:'mm', min:20, max:200, step:1, scale:1000 },
+    { k:'s', label:'Roller spacing', unit:'m', min:0.1, max:2, step:0.01 },
+    { k:'N', label:'Rollers on the carry run', unit:'', min:4, max:20, step:1 },
+    { k:'bump', label:'Bump at each crossing (assumed)', unit:'g', min:0, max:20, step:0.1 } ]},
+  { id:'g-fault', name:'Fault', open:true, items:[
+    { k:'faultType', label:'Fault type', type:'select', opts:[['none','No fault (healthy line)'],['bearing','Dry / damaged bearing'],['braked','Braked roller (drag)'],['seized','Seized roller']] },
+    { k:'faultRoller', label:'Faulty roller number', unit:'', min:1, max:20, step:1, show:P=>P.faultType!=='none' },
+    { k:'severity', label:'Fault severity', unit:'0–1', min:0, max:1, step:0.05, show:P=>P.faultType!=='none' } ]},
+  { id:'g-brain', name:'Pod software', open:false, items:[
+    { k:'nAvg', label:'Laps averaged', unit:'laps', min:1, max:100, step:1 },
+    { k:'thr', label:'Alarm when above line median by', unit:'%', min:10, max:150, step:5, scale:100 } ]},
+  { id:'g-assume', name:'Assumptions', open:false, items:[
+    { k:'healthy', label:'Healthy roller vibration', unit:'g', min:0.005, max:0.1, step:0.005 },
+    { k:'spread', label:'Roller-to-roller spread', unit:'%', min:0, max:50, step:1, scale:100 },
+    { k:'lambda', label:'Decay length along belt', unit:'m', min:0.05, max:0.5, step:0.01 },
+    { k:'fBelt', label:'Belt cut-off frequency', unit:'Hz', min:50, max:500, step:5 },
+    { k:'zBelt', label:'Belt damping', unit:'', min:0.2, max:1, step:0.05 },
+    { k:'cDefect', label:'Fault frequency ÷ roller spin', unit:'×', min:1, max:8, step:0.1 },
+    { k:'fRes', label:'Bearing impact ring frequency', unit:'Hz', min:40, max:400, step:5 },
+    { k:'Ddrum', label:'End drum diameter', unit:'m', min:0.1, max:1.2, step:0.01 },
+    { k:'gravity', label:'Include gravity (1 g)', type:'select', opts:[[1,'Yes'],[0,'No']], num:true },
+    { k:'seed', label:'Random seed', unit:'', min:1, max:99, step:1 } ]} ];
+const PRESETS = [
+  ['Our design (M2)', {}],
+  ['Wider-gap fix', { d0_um:3, Vb:3.75 }],
+  ['Reference app default', { bw:100 }],
+  ['ADXL1002', { sensor:'adxl1002' }],
+  ['Tabletop rig', { v:0.5, D:0.03, s:0.14, N:7, faultRoller:4 }],
+  ['Plant scale', { v:3, D:0.133, s:1.2, N:20, faultRoller:12, Ddrum:0.8 }] ];
+
+let P = { ...DEF };
+try { const s = JSON.parse(localStorage.getItem('podlab-P') || 'null'); if (s && typeof s === 'object') for (const k in DEF) if (k in s && typeof s[k] === typeof DEF[k]) P[k] = s[k]; } catch (e) {}
+const save = () => { try { localStorage.setItem('podlab-P', JSON.stringify(P)); } catch (e) {} };
+const allItems = GROUPS.flatMap(g => g.items);
+const itemOf = k => allItems.find(i => i.k === k);
+
+function buildControls() {
+  const box = $('controls');
+  box.innerHTML = `<div class="presets">${PRESETS.map((p, i) => `<button data-pre="${i}">${esc(p[0])}</button>`).join('')}</div>` + GROUPS.map(g => `<details id="${g.id}" ${g.open ? 'open' : ''}><summary>${esc(g.name)}</summary>${g.items.map(it => {
+    const id = 'c-' + it.k;
+    if (it.type === 'select') return `<div class="ctl sel" data-k="${it.k}"><label for="${id}">${esc(it.label)}</label><select id="${id}">${it.opts.map(o => `<option value="${o[0]}">${esc(o[1])}</option>`).join('')}</select></div>`;
+    const sc = it.scale || 1, mn = it.min, mx = it.max;
+    const r = it.log ? `min="${Math.log10(mn)}" max="${Math.log10(mx)}" step="0.001"` : `min="${mn}" max="${mx}" step="${it.step}"`;
+    return `<div class="ctl" data-k="${it.k}"><label for="${id}-n">${esc(it.label)}<span>${esc(it.unit || '')}</span></label><input type="range" id="${id}" ${r} aria-label="${esc(it.label)}"><input type="number" id="${id}-n" min="${mn}" max="${mx}" step="${it.step}"></div>`; }).join('')}</details>`).join('');
+  for (const it of allItems) {
+    const el = $('c-' + it.k), sc = it.scale || 1;
+    if (it.type === 'select') { el.addEventListener('change', () => { P[it.k] = it.num ? +el.value : el.value; changed(); }); continue; }
+    const nm = $('c-' + it.k + '-n');
+    el.addEventListener('input', () => { let v = it.log ? 10 ** +el.value : +el.value; v = Math.round(v / it.step) * it.step; P[it.k] = +(v / sc).toPrecision(8); nm.value = +v.toPrecision(6); changed(true); });
+    nm.addEventListener('change', () => { let v = Math.min(it.max, Math.max(it.min, +nm.value || it.min)); P[it.k] = +(v / sc).toPrecision(8); changed(); });
+  }
+  box.querySelectorAll('[data-pre]').forEach(b => b.addEventListener('click', () => { P = { ...DEF, ...PRESETS[+b.dataset.pre][1] }; changed(); }));
+}
+function syncControls() {
+  for (const it of allItems) {
+    const wrap = document.querySelector(`.ctl[data-k="${it.k}"]`), el = $('c-' + it.k), sc = it.scale || 1;
+    wrap.style.display = !it.show || it.show(P) ? '' : 'none';
+    if (it.type === 'select') { el.value = String(P[it.k]); continue; }
+    const v = P[it.k] * sc; el.value = it.log ? Math.log10(v) : v; $('c-' + it.k + '-n').value = +v.toPrecision(6);
+  }
+  const fr = itemOf('faultRoller'); $('c-faultRoller').max = P.N; $('c-faultRoller-n').max = P.N;
+}
+let tm = 0;
+function changed(fast) {
+  P.N = Math.round(P.N); P.faultRoller = Math.min(P.N, Math.max(1, Math.round(P.faultRoller))); P.seed = Math.round(P.seed); P.nAvg = Math.round(P.nAvg);
+  syncControls(); save(); clearTimeout(tm); tm = setTimeout(render, fast ? 60 : 0);
+}
+
+// ---------------- charts ----------------
+const C = { input:'var(--grey)', out:'var(--steel)', fault:'var(--accent)', ok:'var(--ok)', warn:'var(--warn)', ink:'var(--ink)', mute:'var(--mute)', purple:'var(--purple)' };
+function ticksLin(a, b, n) { const span = b - a || 1, s0 = span / n, mag = 10 ** Math.floor(Math.log10(s0)), e = s0 / mag, st = (e >= 7.5 ? 10 : e >= 3.5 ? 5 : e >= 1.5 ? 2 : 1) * mag, t = [];
+  for (let v = Math.ceil(a / st - 1e-9) * st; v <= b + 1e-9 * span; v += st) t.push(+v.toPrecision(12)); return t; }
+function ticksLog(a, b, dense) { const t = []; for (let e = Math.floor(Math.log10(a)); e <= Math.ceil(Math.log10(b)); e++) for (const m of (dense ? [1, 2, 5] : [1])) { const v = m * 10 ** e; if (v >= a * 0.999 && v <= b * 1.001) t.push(v); } return t; }
+const tl = v => { const a = Math.abs(v); if (a >= 1000) return +(v / 1000).toPrecision(3) + 'k'; if (a !== 0 && a < 0.01) return v.toExponential(0); return String(+v.toPrecision(3)); };
+function axisRange(vals, ax) {
+  let lo = ax.min, hi = ax.max; const f = vals.filter(v => isFinite(v) && (!ax.log || v > 0));
+  let mn = Infinity, mx = -Infinity; for (const v of f) { if (v < mn) mn = v; if (v > mx) mx = v; }
+  if (lo === undefined) lo = f.length ? mn : 0; if (hi === undefined) hi = f.length ? mx : 1;
+  if (ax.zero && !ax.log) lo = Math.min(0, lo);
+  if (hi <= lo) { hi = lo + (ax.log ? lo : 1); }
+  if (!ax.log && ax.min === undefined && !ax.zero) { const p = (hi - lo) * 0.06; lo -= p; } if (!ax.log && ax.max === undefined) hi += (hi - lo) * 0.06;
+  return [lo, hi];
+}
+function observe(el, fn) { el._draw = fn; if (!el._ro) { el._ro = new ResizeObserver(() => el._draw && el._draw()); el._ro.observe(el); } el.onmousemove = null; const t = el.querySelector('.tip'); if (t) t.style.display = 'none'; fn(); }
+function chart(el, cfg) { el._cfg = cfg; observe(el, () => drawChart(el)); }
+function drawChart(el) {
+  const cfg = el._cfg; if (!cfg) return; const W = el.clientWidth, H = el.clientHeight; if (W < 50 || H < 50) return;
+  const narrow = W < 520, has2 = cfg.series.some(s => s.axis === 'y2');
+  const m = { l: narrow ? 46 : 58, r: has2 ? (narrow ? 46 : 58) : 14, t: 26, b: 40 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const xs = cfg.x.min !== undefined && cfg.x.max !== undefined ? [] : cfg.series.flatMap(s => Array.from(s.x)), [x0, x1] = axisRange(cfg.x.log ? xs.filter(v => v > 0) : xs, cfg.x);
+  const yv = a => { const o = []; for (const s of cfg.series) if ((s.axis || 'y') === a) for (const v of s.y) o.push(v); return o; };
+  const [y0, y1] = axisRange(yv('y'), cfg.y), [z0, z1] = has2 ? axisRange(yv('y2'), cfg.y2) : [0, 1];
+  const X = v => m.l + pw * (cfg.x.log ? Math.log(v / x0) / Math.log(x1 / x0) : (v - x0) / (x1 - x0));
+  const mkY = (lo, hi, log) => v => m.t + ph * (1 - (log ? Math.log(v / lo) / Math.log(hi / lo) : (v - lo) / (hi - lo)));
+  const Y = mkY(y0, y1, cfg.y.log), Y2 = has2 ? mkY(z0, z1, cfg.y2.log) : Y;
+  let s = `<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="var(--panel2)" rx="4"/>`;
+  for (const b of cfg.bands || []) { const a = Math.max(m.l, X(Math.max(b.x0, cfg.x.log ? x0 : -Infinity))), c = Math.min(m.l + pw, X(Math.min(b.x1, x1))); if (c > a) s += `<rect x="${a}" y="${m.t}" width="${c - a}" height="${ph}" fill="${b.color || 'var(--steelBg)'}" opacity="${b.op || 1}"/>` + (b.label && c - a > 60 ? `<text x="${a + 6}" y="${m.t + 14}" font-size="11" fill="var(--mute)">${esc(b.label)}</text>` : ''); }
+  const xt = cfg.x.log ? ticksLog(x0, x1, !narrow) : ticksLin(x0, x1, narrow ? 4 : 7), yt = cfg.y.log ? ticksLog(y0, y1, !narrow) : ticksLin(y0, y1, narrow ? 4 : 6);
+  for (const v of xt) s += `<line x1="${X(v)}" x2="${X(v)}" y1="${m.t}" y2="${m.t + ph}" stroke="var(--line)"/><text x="${X(v)}" y="${m.t + ph + 16}" text-anchor="middle" font-size="12" fill="var(--mute)">${tl(v)}</text>`;
+  for (const v of yt) s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mute)">${tl(v)}</text>`;
+  if (has2) { const zt = cfg.y2.log ? ticksLog(z0, z1, !narrow) : ticksLin(z0, z1, narrow ? 4 : 6); for (const v of zt) s += `<text x="${m.l + pw + 6}" y="${Y2(v) + 4}" font-size="12" fill="var(--mute)">${tl(v)}</text>`; }
+  s += `<text x="${m.l + pw / 2}" y="${H - 6}" text-anchor="middle" font-size="12" fill="var(--mute)">${esc(cfg.x.label || '')}</text>`;
+  s += `<text x="${m.l - (narrow ? 40 : 52)}" y="14" font-size="12" fill="var(--mute)">${esc(cfg.y.label || '')}</text>`;
+  if (has2) s += `<text x="${W}" y="14" text-anchor="end" font-size="12" fill="var(--mute)">${esc(cfg.y2.label || '')}</text>`;
+  s += `<clipPath id="cp-${el.id}"><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}"/></clipPath><g clip-path="url(#cp-${el.id})">`;
+  for (const h of cfg.hlines || []) { const yy = (h.axis === 'y2' ? Y2 : Y)(h.y); s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${yy}" y2="${yy}" stroke="${h.color || C.mute}" stroke-dasharray="5 4"/>` + (h.label ? `<text x="${m.l + pw - 4}" y="${yy - 5}" text-anchor="end" font-size="11" fill="${h.color || C.mute}">${esc(h.label)}</text>` : ''); }
+  for (const vl of cfg.vlines || []) { if (vl.x < x0 || vl.x > x1) continue; const xx = X(vl.x); s += `<line x1="${xx}" x2="${xx}" y1="${m.t}" y2="${m.t + ph}" stroke="${vl.color || C.mute}" stroke-dasharray="4 4"/>` + (vl.label ? `<text x="${xx + 4}" y="${m.t + ph - 6 - (vl.dy || 0)}" font-size="11" fill="${vl.color || C.mute}">${esc(vl.label)}</text>` : ''); }
+  for (const se of cfg.series) {
+    const YY = se.axis === 'y2' ? Y2 : Y, lg = se.axis === 'y2' ? cfg.y2.log : cfg.y.log; let d = '', pen = false;
+    const pts = []; for (let i = 0; i < se.x.length; i++) { const xv = se.x[i], yvv = se.y[i]; if (!isFinite(xv) || !isFinite(yvv) || (cfg.x.log && xv <= 0) || (lg && yvv <= 0)) { pts.push(null); continue; } pts.push([X(xv), YY(yvv)]); }
+    if (pts.length > pw * 3) { // min/max per pixel column
+      let col = -1, mn = 0, mx = 0, first = true;
+      for (const p of pts) { if (!p) continue; const c = Math.round(p[0]); if (c !== col) { if (col >= 0) d += `${first ? 'M' : 'L'}${col},${mn}L${col},${mx}`, first = false; col = c; mn = mx = p[1]; } else { mn = Math.min(mn, p[1]); mx = Math.max(mx, p[1]); } }
+      if (col >= 0) d += `${first ? 'M' : 'L'}${col},${mn}L${col},${mx}`;
+    } else for (const p of pts) { if (!p) { pen = false; continue; } d += (pen ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1); pen = true; }
+    s += `<path d="${d}" fill="none" stroke="${se.color}" stroke-width="${se.w ?? 2}" ${se.dash ? `stroke-dasharray="${se.dash}"` : ''} stroke-linejoin="round" opacity="${se.op || 1}"/>`;
+    if (se.dots) for (const p of pts) if (p) s += `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="${se.color}"/>`;
+  }
+  for (const mk of cfg.markers || []) { if (!isFinite(mk.x) || !isFinite(mk.y)) continue; const xx = X(mk.x), yy = (mk.axis === 'y2' ? Y2 : Y)(mk.y); s += `<circle cx="${xx}" cy="${yy}" r="${mk.r || 6}" fill="${mk.fill || 'none'}" stroke="${mk.color || C.ink}" stroke-width="2"/>` + (mk.label ? `<text x="${xx + 9}" y="${yy - 8}" font-size="12" font-weight="600" fill="${mk.color || C.ink}">${esc(mk.label)}</text>` : ''); }
+  s += `</g>`;
+  const svg = el.querySelector('svg') || el.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'svg'));
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', cfg.title || ''); svg.innerHTML = s;
+  // tooltip
+  let tip = el.querySelector('.tip'); if (!tip) { tip = document.createElement('div'); tip.className = 'tip'; el.appendChild(tip); }
+  el.onmousemove = ev => { const r = el.getBoundingClientRect(), px = ev.clientX - r.left; if (px < m.l || px > m.l + pw) { tip.style.display = 'none'; return; }
+    const xv = cfg.x.log ? x0 * (x1 / x0) ** ((px - m.l) / pw) : x0 + (x1 - x0) * (px - m.l) / pw;
+    const rows = cfg.series.filter(se => se.name && se.x.length).map(se => { let bi = 0, bd = Infinity; const n = se.x.length, stp = Math.max(1, Math.floor(n / 4000)); for (let i = 0; i < n; i += stp) { const dd = Math.abs(se.x[i] - xv); if (dd < bd) { bd = dd; bi = i; } } return `<div><i style="display:inline-block;width:10px;height:3px;background:${se.color};margin-right:5px;vertical-align:middle"></i>${esc(se.name)}: <b>${fmt(se.y[bi])}</b></div>`; });
+    tip.innerHTML = `<div class="mute">${esc(cfg.x.label || 'x')}: ${fmt(xv)}</div>` + rows.join(''); tip.style.display = 'block'; tip.style.left = Math.min(px + 12, W - tip.offsetWidth - 4) + 'px'; tip.style.top = (m.t + 6) + 'px'; };
+  el.onmouseleave = () => { tip.style.display = 'none'; };
+}
+function legend(id, items) { $(id).innerHTML = items.map(it => `<span><i style="background:${it.c};${it.dash ? 'background:repeating-linear-gradient(90deg,' + it.c + ' 0 5px,transparent 5px 8px)' : ''}"></i>${esc(it.n)}</span>`).join(''); }
+function bars(el, cfg) { el._bcfg = cfg; observe(el, () => drawBars(el)); }
+function drawBars(el) {
+  const cfg = el._bcfg, W = el.clientWidth, H = el.clientHeight; if (W < 50) return;
+  const m = { l: 44, r: 10, t: 22, b: 34 }, pw = W - m.l - m.r, ph = H - m.t - m.b, n = cfg.labels.length, ns = cfg.series.length;
+  const all = cfg.series.flatMap(s => s.y).concat(cfg.hline ? [cfg.hline] : []), hi = Math.max(...all.filter(isFinite), 1) * 1.12, Y = v => m.t + ph * (1 - v / hi);
+  let s = `<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="var(--panel2)" rx="4"/>`;
+  for (const v of ticksLin(0, hi, 4)) s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mute)">${tl(v)}</text>`;
+  const gw = pw / n, bw = Math.min(26, gw * 0.8 / ns);
+  cfg.labels.forEach((lb, i) => { const cx = m.l + gw * (i + 0.5);
+    cfg.series.forEach((se, j) => { const v = se.y[i]; if (!isFinite(v)) return; const x = cx - bw * ns / 2 + j * bw, col = se.colorOf ? se.colorOf(i, v) : se.color;
+      s += `<rect x="${x + 1}" y="${Y(v)}" width="${bw - 2}" height="${m.t + ph - Y(v)}" fill="${col}" opacity="${se.op || 1}" rx="2"/>`; });
+    s += `<text x="${cx}" y="${m.t + ph + 16}" text-anchor="middle" font-size="12" fill="${cfg.hl === i ? 'var(--accent)' : 'var(--mute)'}" font-weight="${cfg.hl === i ? 700 : 400}">${esc(lb)}</text>`; });
+  if (cfg.hline) s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${Y(cfg.hline)}" y2="${Y(cfg.hline)}" stroke="var(--accent)" stroke-dasharray="5 4"/><text x="${m.l + pw - 4}" y="${Y(cfg.hline) - 5}" text-anchor="end" font-size="11" fill="var(--accent)">alarm level</text>`;
+  s += `<text x="${m.l + pw / 2}" y="${H - 4}" text-anchor="middle" font-size="12" fill="var(--mute)">${esc(cfg.xlabel)}</text><text x="${m.l - 38}" y="14" font-size="12" fill="var(--mute)">${esc(cfg.ylabel)}</text>`;
+  const svg = el.querySelector('svg') || el.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'svg')); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img'); svg.innerHTML = s;
+}
+function heat(el, cfg) { el._hcfg = cfg; observe(el, () => drawHeat(el)); }
+function drawHeat(el) {
+  const cfg = el._hcfg, W = el.clientWidth, H = el.clientHeight; if (W < 50) return;
+  const m = { l: 52, r: 14, t: 26, b: 42 }, pw = W - m.l - m.r, ph = H - m.t - m.b, nx = cfg.xs.length, ny = cfg.ys.length;
+  const zs = cfg.z.flat(), lo = Math.log(Math.min(...zs)), hi = Math.log(Math.max(...zs));
+  const col = v => { const t = (Math.log(v) - lo) / (hi - lo || 1); const a = [236, 241, 245], b = [21, 82, 115]; return `rgb(${a.map((c, i) => Math.round(c + (b[i] - c) * t)).join(',')})`; };
+  const cw = pw / nx, chh = ph / ny, X = v => m.l + pw * (v - cfg.xs[0]) / (cfg.xs[nx - 1] - cfg.xs[0]) * (nx - 1) / nx + cw / 2, Y = v => m.t + ph - (ph * (v - cfg.ys[0]) / (cfg.ys[ny - 1] - cfg.ys[0]) * (ny - 1) / ny + chh / 2);
+  let s = '';
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) s += `<rect x="${m.l + i * cw}" y="${m.t + ph - (j + 1) * chh}" width="${cw + 0.5}" height="${chh + 0.5}" fill="${col(cfg.z[i][j])}"><title>${esc(cfg.xl)} ${fmt(cfg.xs[i])}, ${esc(cfg.yl)} ${fmt(cfg.ys[j])}: ${fmt(cfg.z[i][j])} ${esc(cfg.zl)}</title></rect>`;
+  for (const v of ticksLin(cfg.xs[0], cfg.xs[nx - 1], 5)) s += `<text x="${X(v)}" y="${m.t + ph + 16}" text-anchor="middle" font-size="12" fill="var(--mute)">${tl(v)}</text>`;
+  for (const v of ticksLin(cfg.ys[0], cfg.ys[ny - 1], 5)) s += `<text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mute)">${tl(v)}</text>`;
+  if (cfg.line) { const d = cfg.line.filter(p => isFinite(p[1]) && p[1] >= cfg.ys[0] && p[1] <= cfg.ys[ny - 1]).map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join('');
+    s += `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-dasharray="7 4"/>`; }
+  for (const mk of cfg.markers || []) s += `<circle cx="${X(mk.x)}" cy="${Y(mk.y)}" r="7" fill="#fff" stroke="${mk.color}" stroke-width="3"/><text x="${X(mk.x) + 11}" y="${Y(mk.y) - 9}" font-size="12" font-weight="700" fill="${mk.color}" paint-order="stroke" stroke="var(--panel)" stroke-width="3">${esc(mk.label)}</text>`;
+  s += `<text x="${m.l + pw / 2}" y="${H - 6}" text-anchor="middle" font-size="12" fill="var(--mute)">${esc(cfg.xl)}</text><text x="${m.l - 46}" y="14" font-size="12" fill="var(--mute)">${esc(cfg.yl)}</text>`;
+  const svg = el.querySelector('svg') || el.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'svg')); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img'); svg.innerHTML = s;
+}
+const logspace = (a, b, n) => Array.from({ length: n }, (_, i) => a * (b / a) ** (i / (n - 1)));
+const linspace = (a, b, n) => Array.from({ length: n }, (_, i) => a + (b - a) * i / (n - 1));
+
+// ---------------- derived numbers ----------------
+const Rg = (S, P) => (S.kind === 'custom' ? S.totalLimit : S.range);
+let healthyRef = { key: '', v: NaN };
+function healthyAtPod(P0) { // median window RMS on a healthy line, ideal sensor
+  const key = ['v','D','s','N','healthy','spread','lambda','fBelt','zBelt','seed','bump'].map(k => P0[k]).join('|'); if (healthyRef.key === key) return healthyRef.v;
+  const Q = { ...P0, faultType:'none', sensor:'adxl1002', bw:1000, odr:3332, bump:Math.max(0.5, P0.bump) }, S = E.sensorFrom(Q);
+  const a = E.analysePass(E.simulatePass({ ...Q, healthy:P0.healthy }, { ...S, density_g:1e-9 }, { lap:1 }), Q); const v = E.median(a.feats.map(f => f.rms)) || NaN;
+  healthyRef = { key, v }; return v; }
+function reqs(S, P0) {
+  const hp = healthyAtPod(P0), g200 = E.magSensor(200, S.f0, S.zeta), lim = Rg(S, P0), need = P0.bump + (P0.gravity ? 1 : 0);
+  return [
+    { r:'Passes the fault band unchanged', t:'gain at 200 Hz within ±10 %', v:g200.toFixed(3) + '×', ok:g200 > 0.9 && g200 < 1.1 },
+    { r:'Listens wide enough', t:'readout bandwidth ≥ 200 Hz', v:fmt(P0.bw) + ' Hz', ok:P0.bw >= 200 },
+    { r:'No aliasing', t:'sampling rate ≥ 2 × readout bandwidth', v:`${P0.odr} Hz vs ${fmt(2 * P0.bw)} Hz`, ok:P0.odr >= 2 * P0.bw },
+    { r:'Survives the bumps', t:`limit ≥ bump + gravity = ${fmt(need)} g`, v:`${fmt(lim)} g (${S.kind === 'custom' ? 'pull-in' : 'range'})`, ok:lim >= need },
+    { r:'Quiet enough', t:`noise ≤ 20 % of healthy roller vibration at the pod (${fmt(hp * 1e3)} mg)`, v:`${fmt(S.noise_g * 1e3)} mg`, ok:S.noise_g <= 0.2 * hp } ]
+    .concat(S.kind === 'custom' ? [{ r:'Linear', t:'nonlinearity ≤ 2 % of full scale', v:fmt(S.NL) + ' %', ok:S.NL <= 2 }] : []);
+}
+
+// ---------------- view: sensor ----------------
+function kpi(t, big, sub, cls = '') { return `<div class="kpi ${cls}"><span class="t">${esc(t)}</span><b>${big}</b><span>${sub}</span></div>`; }
+function renderSensor() {
+  const S = E.sensorFrom(P), need = P.bump + (P.gravity ? 1 : 0), lim = Rg(S, P), use = need / lim;
+  let k = '';
+  if (S.kind === 'custom') {
+    k += kpi('Sensitivity', `${fmt(S.S_mVg, 4)} <small style="font-size:16px">mV/g</small>`, `calibrated ${fmt(S.Sfit, 4)} mV/g over ±${fmt(P.calRange)} g · weight moves ${fmt(S.Smech * 1e9, 4)} nm/g`);
+    k += kpi('Follows vibration up to', `${fmt(S.bw3, 4)} <small style="font-size:16px">Hz</small>`, `natural frequency ${fmt(S.f0, 4)} Hz · Q = ${fmt(S.Q)}`);
+    k += kpi('Noise', `${fmt(S.noise_mV)} <small style="font-size:16px">mV</small>`, `= ${fmt(S.noise_g * 1e3)} mg rms at ${fmt(P.bw)} Hz · ${fmt(S.density_g * 1e6)} µg/√Hz`);
+    k += kpi('Detection limit', `${fmt(S.LOD * 1e3)} <small style="font-size:16px">mg</small>`, '3 × noise ÷ calibrated sensitivity');
+    k += kpi('Max total shaking', `${fmt(S.totalLimit)} <small style="font-size:16px">g</small>`, `before pull-in (x/d0 = 0.3) · bumps ≤ ${fmt(S.totalLimit - (P.gravity ? 1 : 0))} g`, S.totalLimit < need ? 'bad' : '');
+    k += kpi('Gap used at peak bump', `${Math.round(use * 30)} <small style="font-size:16px">%</small>`, `bump ${fmt(P.bump)} g + gravity · limit 30 %`, use >= 1 ? 'bad' : use > 0.8 ? 'warn' : '');
+  } else {
+    k += kpi('Sensitivity', S.S_mVg ? `${S.S_mVg} <small style="font-size:16px">mV/g</small>` : `${S.lsb_mg} <small style="font-size:16px">mg/LSB</small>`, S.S_mVg ? 'analog output, datasheet' : 'digital output, datasheet');
+    k += kpi('Follows vibration up to', S.bw3 ? `${fmt(S.bw3)} <small style="font-size:16px">Hz</small>` : `${fmt(P.bw)} <small style="font-size:16px">Hz</small>`, S.bw3 ? `resonance ${fmt(S.f0)} Hz (datasheet)` : 'set by the chip filter / readout bandwidth');
+    k += kpi('Noise', `${fmt(S.noise_g * 1e3)} <small style="font-size:16px">mg</small>`, `${fmt(S.density_g * 1e6)} µg/√Hz × √${fmt(P.bw)} Hz`);
+    k += kpi('Detection limit', `${fmt(S.LOD * 1e3)} <small style="font-size:16px">mg</small>`, '3 × noise');
+    k += kpi('Range', `±${S.range} <small style="font-size:16px">g</small>`, 'full scale (datasheet)', S.range < need ? 'bad' : '');
+    k += kpi('Range used at peak bump', `${Math.round(use * 100)} <small style="font-size:16px">%</small>`, `bump ${fmt(P.bump)} g + gravity`, use >= 1 ? 'bad' : use > 0.8 ? 'warn' : '');
+  }
+  $('sensorKpis').innerHTML = k;
+  // response
+  const f = logspace(1, 20000, 400), hs = f.map(x => E.magSensor(x, S.f0, S.zeta)), hb = f.map(x => E.magBelt(x, P.fBelt, P.zBelt)), hr = f.map(x => E.magReadout(x, P.bw));
+  chart($('figResp'), { title:'Frequency response', x:{ log:true, label:'Frequency (Hz)', min:1, max:20000 }, y:{ log:true, label:'Gain (×)', min:0.01, max:10 },
+    bands:[{ x0:1, x1:200, label:'fault band', color:'var(--accentBg)', op:0.7 }],
+    vlines:[{ x:P.bw, label:'readout ' + fmt(P.bw) + ' Hz', color:C.out }].concat(isFinite(S.f0) && S.f0 < 20000 ? [{ x:S.f0, label:'f0 ' + fmt(S.f0) + ' Hz', color:C.purple, dy:16 }] : []),
+    series:[{ x:f, y:hb, color:C.input, name:'Belt', w:2 }, { x:f, y:hs, color:C.purple, name:'Sensor', w:2 }, { x:f, y:hr, color:C.out, name:'Readout filter', w:2, dash:'6 4' }, { x:f, y:f.map((_, i) => hb[i] * hs[i] * hr[i]), color:C.ink, name:'Whole chain', w:2.5 }] });
+  legend('legResp', [{ n:'Belt (Roos & Heyns shape)', c:'var(--grey)' }, { n:'Sensor element', c:C.purple }, { n:'Readout filter', c:'var(--steel)', dash:1 }, { n:'Whole chain', c:'var(--ink)' }]);
+  // inside
+  drawInside(S, use);
+  // requirements
+  const R = reqs(S, P);
+  $('reqTable').innerHTML = `<thead><tr><th>Requirement</th><th>Target</th><th>This design</th><th>Status</th></tr></thead><tbody>` + R.map(r => `<tr><td>${esc(r.r)}</td><td>${esc(r.t)}</td><td class="num">${esc(r.v)}</td><td><span class="badge ${r.ok ? 'b-ok' : 'b-bad'}">${r.ok ? 'meets' : 'not met'}</span></td></tr>`).join('') + '</tbody>';
+  // candidates
+  const cands = [['Custom (current sliders)', { ...P, sensor:'custom' }], ['ADXL1002', { ...P, sensor:'adxl1002' }], ['LSM6DS3 ±16 g', { ...P, sensor:'lsm6ds3', lsmRange:16 }], ['LSM6DS3 ±4 g', { ...P, sensor:'lsm6ds3', lsmRange:4 }]];
+  $('candTable').innerHTML = `<thead><tr><th>Sensor</th><th class="r">Noise density</th><th class="r">Noise at ${fmt(P.bw)} Hz</th><th class="r">Limit</th><th class="r">Gain at 200 Hz</th><th>Requirements met</th></tr></thead><tbody>` + cands.map(([n, Q]) => { const S2 = E.sensorFrom(Q), r = reqs(S2, Q), ok = r.filter(x => x.ok).length;
+    return `<tr><td>${esc(n)}</td><td class="r num">${fmt(S2.density_g * 1e6)} µg/√Hz</td><td class="r num">${fmt(S2.noise_g * 1e3)} mg</td><td class="r num">${fmt(Rg(S2, Q))} g</td><td class="r num">${fmt(E.magSensor(200, S2.f0, S2.zeta), 4)}</td><td><span class="badge ${ok === r.length ? 'b-ok' : 'b-warn'}">${ok} of ${r.length}</span> <span class="small mute">${esc(r.filter(x => !x.ok).map(x => x.r.toLowerCase()).join(', '))}</span></td></tr>`; }).join('') + '</tbody>';
+}
+function drawInside(S, use) {
+  const el = $('figInside'), W = el.clientWidth || 500, H = el.clientHeight || 230; let s = '';
+  if (S.kind === 'custom') {
+    $('insideTitle').textContent = 'Inside the sensor at the peak bump';
+    const frac = Math.min(1, use * 0.3); // x/d0
+    $('insideText').textContent = `At ${fmt(P.bump)} g bump plus gravity the weight moves ${fmt((P.bump + (P.gravity ? 1 : 0)) * S.Smech * 1e9)} nm, using ${Math.round(Math.min(1, use) * 30)} % of the ${fmt(P.d0_um)} µm gap. Past 30 % the weight snaps onto the plate (pull-in).`;
+    const cx = W / 2, cy = H / 2 - 4, gap = Math.min(70, W / 7), mw = Math.min(150, W / 3.6), mh = 82, dx = frac * gap, hit = use >= 1;
+    s += `<rect x="${cx - mw / 2 - gap - 70}" y="${cy - 80}" width="${mw + 2 * gap + 140}" height="160" rx="12" fill="var(--panel2)" stroke="var(--line)"/>`;
+    s += `<rect x="${cx + mw / 2}" y="${cy - mh / 2}" width="${gap * 0.3}" height="${mh}" fill="var(--accentBg)"/>`;
+    s += `<rect x="${cx - mw / 2 - gap - 10}" y="${cy - 50}" width="10" height="100" rx="2" fill="var(--steel)"/><rect x="${cx + mw / 2 + gap}" y="${cy - 50}" width="10" height="100" rx="2" fill="var(--steel)"/>`;
+    const zig = (x0, y0, x1, y1) => { let p = `M${x0},${y0}`; for (let i = 1; i < 10; i++) { const t = i / 10; p += `L${x0 + (x1 - x0) * t + (i % 2 ? 7 : -7)},${y0 + (y1 - y0) * t}`; } return p + `L${x1},${y1}`; };
+    s += `<path d="${zig(cx, cy - 80, cx + dx, cy - mh / 2)}" fill="none" stroke="var(--mute)" stroke-width="2"/><path d="${zig(cx, cy + 80, cx + dx, cy + mh / 2)}" fill="none" stroke="var(--mute)" stroke-width="2"/>`;
+    s += `<g class="pod" style="transform:translateX(${dx}px)"><rect x="${cx - mw / 2}" y="${cy - mh / 2}" width="${mw}" height="${mh}" rx="8" fill="${hit ? 'var(--accent)' : 'var(--ink)'}" opacity=".88"/><text x="${cx}" y="${cy + 5}" text-anchor="middle" font-size="14" fill="var(--panel)" font-weight="600">weight ${fmt(P.m_mg)} mg</text></g>`;
+    s += `<text x="${cx + mw / 2 + gap / 2}" y="${cy + 72}" text-anchor="middle" font-size="12" fill="var(--mute)">${fmt(P.d0_um * (1 - frac), 2)} µm</text><text x="${cx - mw / 2 - gap / 2}" y="${cy + 72}" text-anchor="middle" font-size="12" fill="var(--mute)">${fmt(P.d0_um * (1 + frac), 2)} µm</text>`;
+    s += `<text x="${cx + mw / 2 + 2}" y="${cy - mh / 2 - 6}" font-size="11" fill="var(--accent)">danger zone</text>`;
+    if (hit) s += `<text x="${cx}" y="${H - 6}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--accent)">Pull-in: the weight snaps to the plate at this bump size</text>`;
+  } else {
+    $('insideTitle').textContent = 'Range used at the peak bump';
+    $('insideText').textContent = `A commercial chip has no gap to watch; what matters is whether bump plus gravity stays inside its full-scale range of ±${S.range} g.`;
+    const bw = W - 80, x0 = 40, y = H / 2 - 10, u = Math.min(1, use);
+    s += `<rect x="${x0}" y="${y}" width="${bw}" height="26" rx="6" fill="var(--panel2)" stroke="var(--line)"/><rect x="${x0}" y="${y}" width="${bw * u}" height="26" rx="6" fill="${use >= 1 ? 'var(--accent)' : 'var(--steel)'}"/>`;
+    s += `<text x="${x0}" y="${y - 10}" font-size="13" fill="var(--mute)">0 g</text><text x="${x0 + bw}" y="${y - 10}" text-anchor="end" font-size="13" fill="var(--mute)">±${S.range} g</text>`;
+    s += `<text x="${x0}" y="${y + 50}" font-size="14" fill="var(--ink)">${fmt(P.bump + (P.gravity ? 1 : 0))} g peak = ${Math.round(use * 100)} % of range${use >= 1 ? ' · clipped' : ''}</text>`;
+  }
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="sensor state">${s}</svg>`;
+}
+
+// ---------------- view: conveyor ----------------
+let lapNo = 1, zoom = 'all', avgToken = 0;
+function renderConveyor() {
+  const S = E.sensorFrom(P), K = E.kin(P), sim = E.simulatePass(P, S, { lap:lapNo, keepInput:true }), an = E.analysePass(sim, P);
+  const fk = P.faultType === 'none' ? -1 : P.faultRoller - 1;
+  drawStrip(fk);
+  $('convFacts').innerHTML = [
+    `Roller spin <b class="num">${fmt(K.fr)} Hz</b>`, `Fault frequency <b class="num">${fmt(K.fd)} Hz</b>`, `Window per roller <b class="num">${fmt(K.W * 1000)} ms</b>`,
+    `Roller turns per window <b class="num">${fmt(K.turnsPerWindow)}</b>`, `Lap <b class="num">${fmt(K.lapT)} s</b> (${fmt(K.lapsPerHour)} laps/h)`, `End-drum wrap <b class="num">${fmt(K.drumG)} g</b>`,
+    `Crossings counted <b class="num">${an.count} of ${P.N}</b>`, sim.hit ? `<b style="color:var(--accent)">Pull-in during this lap</b>` : sim.clipped ? `<b style="color:var(--accent)">Output clipped</b>` : `Peak shaking <b class="num">${fmt(sim.peakIn)} g</b>` ].map(x => `<span>${x}</span>`).join('');
+  // time plot
+  const fsI = sim.fs, inp = sim.input, ti = Array.from({ length:inp.length }, (_, i) => i / fsI);
+  let xr = { min:0, max:sim.T };
+  const tc = fk >= 0 ? sim.cross[fk] : sim.cross[Math.floor(P.N / 2)];
+  if (zoom === 'fault') xr = { min:Math.max(0, tc - 0.75 * K.W), max:Math.min(sim.T, tc + 0.75 * K.W) };
+  const sl = (t, y) => { const a = [], b = []; for (let i = 0; i < t.length; i++) if (t[i] >= xr.min && t[i] <= xr.max) { a.push(t[i]); b.push(y[i]); } return [a, b]; };
+  const [t1, y1] = sl(ti, inp), [t2, y2] = sl(Array.from(sim.t), Array.from(sim.y));
+  const det = an.det.filter(t => t >= xr.min && t <= xr.max), yAt = t => sim.y[Math.min(sim.y.length - 1, Math.round(t * P.odr))];
+  let yr = {}; if (zoom === 'fault') { const base = P.gravity ? 1 : 0, dev = y2.map(v => Math.abs(v - base)).sort((a, b) => a - b), q = dev[Math.floor(dev.length * 0.97)] || 0.05; yr = { min:base - Math.max(0.06, 2.2 * q), max:base + Math.max(0.06, 2.2 * q) }; }
+  chart($('figTime'), { title:'Pod signal', x:{ label:'Time on the carry run (s)', ...xr }, y:{ label:zoom === 'fault' ? 'Acceleration (g) · bump runs off the top' : 'Acceleration (g)', ...yr },
+    bands:fk >= 0 ? [{ x0:tc - K.W / 2, x1:tc + K.W / 2, color:'var(--accentBg)', label:'faulty roller ' + P.faultRoller + ' window' }] : [],
+    series:[{ x:t1, y:y1, color:C.input, w:3.5, op:0.55, name:'Acting on pod' }, { x:t2, y:y2, color:C.out, w:1.2, name:'Pod records' }, { x:det, y:det.map(yAt), color:C.ink, w:0, dots:true, name:'' }] });
+  legend('legTime', [{ n:'Acceleration acting on the pod', c:'var(--grey)' }, { n:'What the pod records', c:'var(--steel)' }, { n:'Counted crossing', c:'var(--ink)' }]);
+  // scores: this lap
+  const thisLap = an.count === P.N ? E.alarms(an.feats.map(f => f.rms), an.feats.map(f => f.kurt), P.thr).score : null;
+  const labels = Array.from({ length:P.N }, (_, i) => String(i + 1));
+  const draw = avg => bars($('figScores'), { labels, xlabel:'Roller', ylabel:'Score (× line median)', hline:1 + P.thr, hl:fk,
+    series:[{ y:thisLap || labels.map(() => NaN), color:'var(--grey)', op:0.8 }, { y:avg || labels.map(() => NaN), colorOf:(i, v) => v > 1 + P.thr ? 'var(--accent)' : 'var(--steel)' }] });
+  draw(null);
+  legend('legScores', [{ n:'This lap', c:'var(--grey)' }, { n:`Average of ${P.nAvg} laps`, c:'var(--steel)' }, { n:'Flagged', c:'var(--accent)' }]);
+  $('scoreText').textContent = `Each roller's score is the larger of its vibration strength (RMS) and spikiness (kurtosis), divided by the median roller. Bars above ${fmt(1 + P.thr)} trigger an alarm.` + (an.count !== P.N ? ` This lap counted ${an.count} crossings instead of ${P.N}, so its scores are discarded.` : '');
+  // averaged (async)
+  const tok = ++avgToken, rows = []; let l = 0; $('avgProg').textContent = `averaging 0 / ${P.nAvg} laps…`;
+  const step = () => { if (tok !== avgToken) return; const end = Math.min(P.nAvg, l + 4);
+    for (; l < end; l++) { const a = E.analysePass(E.simulatePass(P, S, { lap:1000 + l }), P); if (a.count === P.N) rows.push(a.feats); }
+    if (l < P.nAvg) { $('avgProg').textContent = `averaging ${l} / ${P.nAvg} laps…`; setTimeout(step, 0); return; }
+    if (!rows.length) { $('avgProg').textContent = 'No lap counted every roller correctly: crossings are not detectable at these settings.'; return; }
+    const mr = labels.map((_, j) => rows.reduce((s, r) => s + r[j].rms, 0) / rows.length), mk = labels.map((_, j) => rows.reduce((s, r) => s + r[j].kurt, 0) / rows.length);
+    const A = E.alarms(mr, mk, P.thr); draw(A.score);
+    const fl = A.flag.map((f, i) => f ? i + 1 : 0).filter(Boolean);
+    $('avgProg').textContent = `${rows.length} of ${P.nAvg} laps usable · flagged: ${fl.length ? 'roller ' + fl.join(', ') : 'none'}` + (fk >= 0 ? (A.flag[fk] ? ' · fault found' : ' · fault missed') : ''); };
+  setTimeout(step, 30);
+  // spectrum
+  const fsO = P.odr, half = Math.round(K.W / 2 * fsO), ex = Math.round((K.Tb + 0.03) * fsO);
+  const win = c => { const cc = Math.round(c * fsO), i0 = Math.max(0, cc - half), i1 = Math.min(sim.y.length, cc + half), w = Array.from(sim.y.slice(i0, i1)); let mu = 0; for (const v of w) mu += v; mu /= w.length; return w.map((v, i) => Math.abs(i0 + i - cc) <= ex ? 0 : v - mu); };
+  const nb = fk >= 0 ? (fk > 0 ? fk - 1 : fk + 1) : 0, ci = fk >= 0 ? fk : Math.floor(P.N / 2);
+  const s1 = E.spectrum(win(sim.cross[ci]), fsO), s2 = E.spectrum(win(sim.cross[nb]), fsO), lim = i => s1.f[i] <= 300 && s1.f[i] >= 2;
+  const ix = s1.f.map((_, i) => i).filter(lim);
+  chart($('figSpec'), { title:'Spectrum', x:{ label:'Frequency (Hz)', min:0, max:300 }, y:{ label:'Amplitude (g)', zero:true },
+    vlines:[{ x:K.fd, label:'fault freq', color:C.fault }, { x:P.fRes, label:'impact ring', color:C.purple, dy:16 }],
+    series:[{ x:ix.map(i => s2.f[i]), y:ix.map(i => s2.A[i]), color:C.input, name:'Healthy roller ' + (nb + 1) }, { x:ix.map(i => s1.f[i]), y:ix.map(i => s1.A[i]), color:fk >= 0 ? C.fault : C.out, name:'Roller ' + (ci + 1) }] });
+  legend('legSpec', [{ n:`Roller ${ci + 1}${fk >= 0 ? ' (faulty)' : ''}`, c:fk >= 0 ? 'var(--accent)' : 'var(--steel)' }, { n:`Roller ${nb + 1} (healthy)`, c:'var(--grey)' }]);
+  $('specText').textContent = `One window is ${fmt(K.W * 1000)} ms, so frequencies are only resolved to about ${fmt(1 / K.W)} Hz: too coarse to read the ${fmt(K.fd)} Hz fault frequency directly. That is why the pod scores energy and spikiness instead of reading peaks. The crossing bump is cut out before the spectrum.`;
+}
+function drawStrip(fk) {
+  const el = $('figStrip'), W = el.clientWidth || 700, H = 150, n = P.N, m = 30, step = (W - 2 * m) / n, r = Math.max(5, Math.min(16, step * 0.28)), by = 64;
+  let s = `<rect x="${m - 12}" y="${by - 6}" width="${W - 2 * m + 24}" height="8" rx="4" fill="var(--belt)"/>`;
+  for (let i = 0; i < n; i++) { const x = m + step * (i + 0.5), bad = i === fk;
+    s += `<circle cx="${x}" cy="${by + 4 + r}" r="${r}" fill="${bad ? 'var(--accent)' : 'var(--panel2)'}" stroke="${bad ? 'var(--accent)' : 'var(--mute)'}" stroke-width="1.5"/>`;
+    if (step > 22 || i % 2 === 0) s += `<text x="${x}" y="${by + 2 * r + 22}" text-anchor="middle" font-size="12" fill="${bad ? 'var(--accent)' : 'var(--mute)'}" font-weight="${bad ? 700 : 400}">${i + 1}</text>`; }
+  s += `<rect x="${m}" y="${by - 20}" width="${Math.max(18, step * 0.3)}" height="14" rx="4" fill="var(--steel)"/><text x="${m}" y="${by - 28}" font-size="12" fill="var(--steel)" font-weight="600">pod → ${fmt(P.v)} m/s</text>`;
+  if (fk >= 0) s += `<text x="${m + step * (fk + 0.5)}" y="${by - 16}" text-anchor="middle" font-size="12" fill="var(--accent)" font-weight="600">${esc({ bearing:'bearing fault', braked:'braked', seized:'seized' }[P.faultType])}</text>`;
+  s += `<text x="${W - m}" y="${H - 6}" text-anchor="end" font-size="12" fill="var(--mute)">${P.N} rollers × ${fmt(P.s)} m spacing = ${fmt(P.N * P.s)} m carry run</text>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="conveyor strip">${s}</svg>`;
+}
+$('zAll').onclick = () => { zoom = 'all'; $('zAll').classList.add('on'); $('zFault').classList.remove('on'); renderConveyor(); };
+$('zFault').onclick = () => { zoom = 'fault'; $('zFault').classList.add('on'); $('zAll').classList.remove('on'); renderConveyor(); };
+$('newLap').onclick = () => { lapNo++; renderConveyor(); };
+
+// ---------------- campaign ----------------
+async function campaign(Q, laps, prog, token) {
+  const S = E.sensorFrom(Q), rows = []; let bad = 0, hits = 0, clip = 0;
+  for (let l = 0; l < laps; l++) {
+    const sim = E.simulatePass(Q, S, { lap:5000 + l }), a = E.analysePass(sim, Q); if (sim.hit) hits++; if (sim.clipped) clip++;
+    if (a.count === Q.N) rows.push({ rms:a.feats.map(f => f.rms), kurt:a.feats.map(f => f.kurt) }); else bad++;
+    if (l % 6 === 5) { if (prog) prog(l + 1); await new Promise(r => setTimeout(r, 0)); if (token && token.stop) return null; }
+  }
+  if (token && token.stop) return null;
+  return { rows, bad, hits, clip, laps };
+}
+const NS_ALL = [1, 2, 3, 5, 10, 15, 20, 30, 50, 75, 100];
+let campTok = null;
+$('cRun').onclick = async () => {
+  if (campTok) campTok.stop = true; const tok = campTok = { stop:false };
+  const laps = +$('cLaps').value, mode = $('cMode').value, Ns = NS_ALL.filter(n => n <= laps / 2).concat(NS_ALL.includes(P.nAvg) || P.nAvg > laps / 2 ? [] : [P.nAvg]).sort((a, b) => a - b);
+  const positions = mode === 'all' && P.faultType !== 'none' ? Array.from({ length:P.N }, (_, i) => i + 1) : [P.faultRoller];
+  const perPos = mode === 'all' ? Math.max(20, Math.round(laps / positions.length)) : laps;
+  let agg = Ns.map(N => ({ N, det:0, loc:0, fa:0 })), bad = 0, hits = 0, tot = 0;
+  for (let pi = 0; pi < positions.length; pi++) {
+    const Q = { ...P, faultRoller:positions[pi] };
+    const res = await campaign(Q, perPos, n => { $('cProg').textContent = `simulating position ${pi + 1} / ${positions.length}: lap ${n} / ${perPos}…`; }, tok); if (!res || tok.stop) return;
+    bad += res.bad; hits += res.hits; tot += res.laps;
+    const ev = E.evaluate(res.rows, Q, Ns, 300, 7 + pi);
+    ev.forEach(e => { const a = agg.find(x => x.N === e.N); a.det += e.det / positions.length; a.loc += e.loc / positions.length; a.fa += e.fa / positions.length; });
+  }
+  $('cProg').textContent = `${tot} laps simulated · ${bad} laps discarded (crossing count wrong) · ${hits} laps with pull-in`;
+  showCampaign(agg.filter(a => a.N <= laps), { bad, hits, tot, positions:positions.length });
+};
+function showCampaign(rows, info) {
+  const fk = P.faultType !== 'none', K = E.kin(P), at = rows.find(r => r.N === P.nAvg) || rows[rows.length - 1];
+  const okN = rows.find(r => (!fk || (r.det >= 0.9 && r.loc >= 0.95)) && r.fa * 100 < 1);
+  $('cKpis').innerHTML = (fk ? kpi('Fault detected', pct(at.det), `after ${at.N} laps averaged · target ≥ 90 %`, at.det >= 0.9 ? '' : 'bad') + kpi('Correct roller named', pct(at.loc), `after ${at.N} laps · target ≥ 95 %`, at.loc >= 0.95 ? '' : 'bad') : '')
+    + kpi('False alarms', `${fmt(at.fa * 100)} <small style="font-size:16px">/100 laps</small>`, `healthy rollers flagged, checked every lap · target < 1`, at.fa * 100 < 1 ? '' : 'bad')
+    + kpi('Laps needed for all targets', okN ? `${okN.N}` : 'not reached', okN ? `≈ ${fmt(okN.N * K.lapT / 60)} min at ${fmt(P.v)} m/s` : `within ${rows[rows.length - 1].N} laps averaged`, okN ? '' : 'warn')
+    + kpi('Laps lost', `${fmt(100 * info.bad / info.tot)} %`, `crossing count wrong · pull-in on ${info.hits} laps`, info.bad / info.tot > 0.1 ? 'warn' : '');
+  const N = rows.map(r => r.N);
+  chart($('figCamp'), { title:'Campaign', x:{ log:true, label:'Laps averaged', min:1, max:Math.max(...N) }, y:{ label:'Detection (%)', min:0, max:100 }, y2:{ label:'False alarms per 100 laps', min:0 },
+    hlines:[{ y:90, label:'90 %', color:C.ok }],
+    series:(fk ? [{ x:N, y:rows.map(r => r.det * 100), color:C.out, name:'Fault detected %', dots:true }, { x:N, y:rows.map(r => r.loc * 100), color:C.ok, name:'Correct roller %', dots:true, dash:'6 4' }] : [])
+      .concat([{ x:N, y:rows.map(r => r.fa * 100), color:C.fault, axis:'y2', name:'False alarms /100 laps', dots:true }]) });
+  legend('legCamp', (fk ? [{ n:'Fault detected (%)', c:'var(--steel)' }, { n:'Correct roller named (%)', c:'var(--ok)', dash:1 }] : []).concat([{ n:'False alarms per 100 laps (right axis)', c:'var(--accent)' }]));
+  $('cTable').innerHTML = `<thead><tr><th class="r">Laps averaged</th><th class="r">Detected</th><th class="r">Correct roller</th><th class="r">False alarms /100 laps</th><th class="r">Time at ${fmt(P.v)} m/s</th></tr></thead><tbody>` +
+    rows.map(r => `<tr><td class="r num">${r.N}</td><td class="r num">${pct(r.det)}</td><td class="r num">${pct(r.loc)}</td><td class="r num">${fmt(r.fa * 100)}</td><td class="r num">${fmt(r.N * K.lapT / 60)} min</td></tr>`).join('') + '</tbody>';
+}
+
+// ---------------- sweeps ----------------
+const SP = { // sweepable settings
+  k:{ n:'Spring stiffness k (N/m)', log:true }, m_mg:{ n:'Proof mass m (mg)' }, zeta:{ n:'Damping ratio ζ' }, d0_um:{ n:'Electrode gap d0 (µm)' }, Vb:{ n:'Bias voltage V_b (V)' },
+  G:{ n:'Readout gain G' }, en_uV:{ n:'Amplifier noise e_n (µV/√Hz)', log:true }, bw:{ n:'Readout bandwidth (Hz)', log:true }, bump:{ n:'Bump size (g)' }, v:{ n:'Belt speed (m/s)' },
+  s:{ n:'Roller spacing (m)' }, severity:{ n:'Fault severity' }, thr:{ n:'Alarm threshold (fraction above median)' }, healthy:{ n:'Healthy roller vibration (g)' } };
+const OUT = {
+  S:{ n:'Sensitivity (mV/g)', f:(S) => S.S_mVg }, Sfit:{ n:'Calibrated sensitivity (mV/g)', f:S => S.Sfit }, f0:{ n:'Natural frequency (Hz)', f:S => S.f0 }, bw3:{ n:'−3 dB bandwidth (Hz)', f:S => S.bw3 },
+  noise:{ n:'Noise (mg rms)', f:S => S.noise_g * 1e3 }, lod:{ n:'Detection limit (mg)', f:S => S.LOD * 1e3 }, limit:{ n:'Max bump before pull-in / clipping (g)', f:(S, Q) => Rg(S, Q) - (Q.gravity ? 1 : 0) },
+  use:{ n:'Limit used at peak bump (%)', f:(S, Q) => 100 * (Q.bump + (Q.gravity ? 1 : 0)) / Rg(S, Q) }, g200:{ n:'Gain at 200 Hz (×)', f:S => E.magSensor(200, S.f0, S.zeta) },
+  win:{ n:'Window per roller (ms)', f:(S, Q) => E.kin(Q).W * 1000 }, fr:{ n:'Roller spin (Hz)', f:(S, Q) => E.kin(Q).fr }, lph:{ n:'Laps per hour', f:(S, Q) => E.kin(Q).lapsPerHour },
+  det:{ n:'Detection after N laps (%) · runs simulation', sim:true }, fa:{ n:'False alarms per 100 laps · runs simulation', sim:true }, loc:{ n:'Correct roller (%) · runs simulation', sim:true } };
+const PRE = [
+  { id:'S1', t:'Spring stiffness', d:'signal vs bump limit', p:'k', a:25, b:400, n:9, y1:'S', y2:'limit',
+    what:'Stiffer springs move the weight less: a smaller signal, but a higher bump limit and a higher natural frequency. Every point still covers the 200 Hz fault band.' },
+  { id:'S2', t:'Damping', d:'flatness and resonance', special:'zeta',
+    what:'Low damping makes the sensor exaggerate vibrations near its natural frequency; high damping makes it fall off early. ζ ≈ 0.7 gives the flattest response.' },
+  { id:'S3', t:'Readout bandwidth', d:'noise vs detection', p:'bw', a:50, b:2000, n:7, y1:'noise', y2:'det',
+    what:'Listening wider adds noise (∝ √bandwidth). Listening too narrow cuts off the fault content and the crossing bumps. Detection is measured with the full conveyor simulation.' },
+  { id:'S4', t:'Gap × bias voltage', d:'the wider-gap fix', special:'map',
+    what:'Colour = sensitivity. A wider gap raises the bump limit (dashed line: the gap that survives 9 g total), and a higher bias voltage wins the sensitivity back.' },
+  { id:'S5', t:'Bump size', d:'which sensor survives', special:'bump',
+    what:'How much of each sensor’s limit the peak bump uses (bump plus 1 g of gravity). Above 100 % the custom design pulls in and the chips clip.' },
+  { id:'S6', t:'Belt speed', d:'time per roller vs detection', p:'v', a:0.3, b:3, n:7, y1:'win', y2:'det',
+    what:'Faster belts give the pod less time over each roller but more laps per hour.' },
+  { id:'S7', t:'Laps averaged', d:'detection vs time', special:'laps',
+    what:'Averaging more laps removes random variation: false alarms drop and detection becomes reliable, at the cost of waiting longer.' },
+  { id:'S8', t:'Fault severity', d:'smallest fault found', special:'sev',
+    what:'Detection rate against fault severity after 1, 5 and 20 laps averaged: averaging lets the pod find smaller faults.' } ];
+let swTok = null, swCSV = '';
+function swTable(head, rows) { swCSV = [head.join(','), ...rows.map(r => r.map(v => typeof v === 'number' ? +v.toPrecision(6) : v).join(','))].join('\n');
+  $('swTable').innerHTML = `<thead><tr>${head.map(h => `<th class="r">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(v => `<td class="r num">${typeof v === 'number' ? fmt(v, 4) : esc(v)}</td>`).join('')}</tr>`).join('')}</tbody>`; }
+async function simMetric(Q, laps, tok) { const r = await campaign(Q, laps, null, tok); if (!r) return null; const e = E.evaluate(r.rows, Q, [Math.min(Q.nAvg, Math.max(1, r.rows.length))], 200, 3)[0]; return { det:e.det * 100, fa:e.fa * 100, loc:e.loc * 100, bad:r.bad }; }
+function swStart() { const f = $('figSweep'); f._draw = null; const sv = f.querySelector('svg'); if (sv) sv.innerHTML = `<text x="20" y="40" font-size="14" fill="var(--mute)">Running…</text>`; $('legSweep').innerHTML = ''; $('swTable').innerHTML = '';
+  const card = $('swTitle').closest('.card'); if (card.getBoundingClientRect().top > innerHeight * 0.6) card.scrollIntoView({ behavior:'smooth', block:'start' }); }
+async function runSweep(cfg) {
+  if (swTok) swTok.stop = true; const tok = swTok = { stop:false }; swStart();
+  $('swTitle').textContent = cfg.title; $('swWhat').textContent = cfg.what || ''; $('swFind').style.display = 'none'; $('swFind').textContent = ''; $('swProg').textContent = '';
+  const xs = (SP[cfg.p].log ? logspace : linspace)(cfg.a, cfg.b, cfg.n), ys = { y1:[], y2:[] }, simOuts = [cfg.y1, cfg.y2].filter(o => o && OUT[o].sim);
+  for (let i = 0; i < xs.length; i++) {
+    const Q = { ...P, [cfg.p]:xs[i] }, S = E.sensorFrom(Q); let sm = null;
+    if (simOuts.length) { $('swProg').textContent = `point ${i + 1} / ${xs.length}: simulating 40 laps…`; sm = await simMetric(Q, 40, tok); if (!sm || tok.stop) return; }
+    for (const [key, o] of [['y1', cfg.y1], ['y2', cfg.y2]]) if (o) ys[key].push(OUT[o].sim ? sm[o] : OUT[o].f(S, Q));
+  }
+  $('swProg').textContent = simOuts.length ? `Each point: 40 simulated laps, scored after ${P.nAvg} laps averaged (bootstrap).` : '';
+  const cur = P[cfg.p], S0 = E.sensorFrom(P);
+  const ser = [{ x:xs, y:ys.y1, color:C.out, name:OUT[cfg.y1].n, dots:true }]; if (cfg.y2) ser.push({ x:xs, y:ys.y2, color:C.fault, name:OUT[cfg.y2].n, dots:true, axis:'y2', dash:'6 4' });
+  const lg1 = ['S', 'Sfit', 'noise', 'lod', 'limit', 'f0', 'bw3'].includes(cfg.y1) && SP[cfg.p].log, lg2 = cfg.y2 && ['S', 'limit', 'f0', 'noise'].includes(cfg.y2) && SP[cfg.p].log;
+  chart($('figSweep'), { title:cfg.title, x:{ log:!!SP[cfg.p].log, label:SP[cfg.p].n, min:xs[0], max:xs[xs.length - 1] }, y:{ label:OUT[cfg.y1].n, log:lg1, zero:!lg1 }, y2:cfg.y2 ? { label:OUT[cfg.y2].n, log:lg2, zero:!lg2 } : undefined,
+    vlines:[{ x:cur, label:'current ' + fmt(cur), color:C.ink }], series:ser });
+  legend('legSweep', [{ n:OUT[cfg.y1].n, c:'var(--steel)' }].concat(cfg.y2 ? [{ n:OUT[cfg.y2].n + ' (right axis)', c:'var(--accent)', dash:1 }] : []));
+  swTable([SP[cfg.p].n, OUT[cfg.y1].n].concat(cfg.y2 ? [OUT[cfg.y2].n] : []), xs.map((x, i) => [x, ys.y1[i]].concat(cfg.y2 ? [ys.y2[i]] : [])));
+  if (cfg.find) { const t = cfg.find(xs, ys); if (t) { $('swFind').style.display = ''; $('swFind').textContent = t; } }
+}
+async function runSpecial(pre) {
+  if (swTok) swTok.stop = true; const tok = swTok = { stop:false }; swStart();
+  $('swTitle').textContent = pre.id + ' · ' + pre.t; $('swWhat').textContent = pre.what; $('swFind').style.display = 'none'; $('swFind').textContent = ''; $('swProg').textContent = '';
+  const S0 = E.sensorFrom({ ...P, sensor:'custom' });
+  if (pre.special === 'zeta') {
+    const zs = [0.1, 0.3, 0.5, 0.7, 1, 1.5], f = logspace(10, 20000, 300), cols = ['var(--accent)', 'var(--amber)', 'var(--grey)', 'var(--steel)', 'var(--ok)', C.purple];
+    chart($('figSweep'), { title:'Damping', x:{ log:true, label:'Frequency (Hz)', min:10, max:20000 }, y:{ log:true, label:'Gain (×)', min:0.05, max:10 }, bands:[{ x0:10, x1:200, color:'var(--accentBg)', op:0.7, label:'fault band' }],
+      series:zs.map((z, i) => ({ x:f, y:f.map(x => E.magSensor(x, S0.f0, z)), color:cols[i], name:'ζ = ' + z, w:z === 0.7 ? 3 : 1.8 })) });
+    legend('legSweep', zs.map((z, i) => ({ n:'ζ = ' + z, c:cols[i] })));
+    swTable(['Damping ζ', 'Peak gain (×)', '−3 dB bandwidth (Hz)', 'Gain at 200 Hz', 'Settling after a bump (ms)'], zs.map(z => { let pk = 0; for (const x of f) pk = Math.max(pk, E.magSensor(x, S0.f0, z)); return [z, pk, E.bw3dB(S0.f0, z), E.magSensor(200, S0.f0, z), 4000 / (z * 2 * Math.PI * S0.f0)]; }));
+    $('swFind').style.display = ''; $('swFind').textContent = `At ζ = 0.7 the peak gain is 1.00 (no exaggeration) and the bandwidth equals the natural frequency (${fmt(E.bw3dB(S0.f0, 0.7), 4)} Hz). Settling time is under 1 ms for every value, far below the ${fmt(E.kin(P).W * 1000)} ms window, so damping is chosen for flatness, not settling.`;
+  } else if (pre.special === 'map') {
+    const xs = linspace(1, 5, 17), ys = linspace(1, 10, 19), z = xs.map(d => ys.map(vb => E.custom({ ...P, sensor:'custom', d0_um:d, Vb:vb, amin:-P.calRange, amax:P.calRange }).S_mVg));
+    const need = Math.max(9, P.bump + (P.gravity ? 1 : 0)), dNeed = need * S0.Smech / 0.3 * 1e6; // design target: survive at least 9 g total
+    const line = [[dNeed, ys[0]], [dNeed, ys[ys.length - 1]]];
+    const sNow = S0.S_mVg, vbFix = sNow * (dNeed * 1e-6) / (P.G * S0.Smech) / 1000;
+    heat($('figSweep'), { xs, ys, z, xl:'Electrode gap d0 (µm)', yl:'Bias voltage V_b (V)', zl:'mV/g', line:dNeed >= 1 && dNeed <= 5 ? line : null,
+      markers:[{ x:P.d0_um, y:P.Vb, label:'current', color:'var(--ink)' }].concat(dNeed >= 1 && dNeed <= 5 && vbFix <= 10 ? [{ x:dNeed, y:vbFix, label:'same signal, survives bump', color:'var(--accent)' }] : []) });
+    legend('legSweep', [{ n:'Light → dark: low → high sensitivity (log scale)', c:'var(--steel)' }, { n:`Gap where the limit = ${fmt(need)} g total (right of the line survives)`, c:'var(--accent)', dash:1 }]);
+    swTable(['Gap d0 (µm)', 'Bias V_b (V)', 'Sensitivity (mV/g)', 'Max total shaking (g)'], [[P.d0_um, P.Vb, sNow, S0.totalLimit], [+dNeed.toPrecision(3), +vbFix.toPrecision(3), sNow, need]].concat(xs.filter((_, i) => i % 4 === 0).map(d => [d, P.Vb, E.custom({ ...P, d0_um:d, amin:-5, amax:5 }).S_mVg, E.custom({ ...P, d0_um:d, amin:-5, amax:5 }).totalLimit])));
+    $('swFind').style.display = ''; $('swFind').textContent = `Design target: survive ${fmt(need)} g total (a bump of ${fmt(need - 1)} g plus gravity), since the real bump size is unknown. That needs a gap of at least ${fmt(dNeed)} µm; at that gap a bias of ${fmt(vbFix)} V restores today's ${fmt(sNow, 4)} mV/g. The current ${fmt(P.d0_um)} µm gap survives ${fmt(S0.totalLimit)} g.`;
+  } else if (pre.special === 'bump') {
+    const xs = linspace(0.5, 20, 40), sens = [['Custom (current)', { ...P, sensor:'custom' }, C.out], ['ADXL1002', { ...P, sensor:'adxl1002' }, C.ok], ['LSM6DS3 ±16 g', { ...P, sensor:'lsm6ds3', lsmRange:16 }, C.purple], ['LSM6DS3 ±4 g', { ...P, sensor:'lsm6ds3', lsmRange:4 }, 'var(--grey)']];
+    chart($('figSweep'), { title:'Bump', x:{ label:'Bump at each crossing (g)', min:0.5, max:20 }, y:{ label:'Limit used (%)', min:0, max:300 }, hlines:[{ y:100, label:'limit', color:C.fault }], vlines:[{ x:P.bump, label:'current', color:C.ink }],
+      series:sens.map(([n, Q, c]) => { const S = E.sensorFrom(Q); return { x:xs, y:xs.map(b => 100 * (b + (Q.gravity ? 1 : 0)) / Rg(S, Q)), color:c, name:n }; }) });
+    legend('legSweep', sens.map(([n, , c]) => ({ n, c })));
+    swTable(['Sensor', 'Limit (g)', 'Largest bump survived (g)'], sens.map(([n, Q]) => { const S = E.sensorFrom(Q); return [n, Rg(S, Q), Rg(S, Q) - (Q.gravity ? 1 : 0)]; }));
+    $('swFind').style.display = ''; $('swFind').textContent = `The custom design survives bumps up to ${fmt(S0.totalLimit - 1)} g; the ADXL1002 up to 49 g; the LSM6DS3 up to 15 g at ±16 g (with 2× the noise of its ±4 g setting).`;
+  } else if (pre.special === 'laps') {
+    $('swProg').textContent = 'simulating 120 laps…'; const r = await campaign(P, 120, n => { if (!tok.stop) $('swProg').textContent = `simulating lap ${n} / 120…`; }, tok); if (!r || tok.stop) return;
+    const Ns = [1, 2, 3, 5, 8, 10, 15, 20, 30, 40, 60], ev = E.evaluate(r.rows, P, Ns, 300, 11), fk = P.faultType !== 'none', K = E.kin(P);
+    chart($('figSweep'), { title:'Laps', x:{ log:true, label:'Laps averaged', min:1, max:60 }, y:{ label:'Detection (%)', min:0, max:100 }, y2:{ label:'False alarms per 100 laps', min:0 }, vlines:[{ x:P.nAvg, label:'current', color:C.ink }],
+      series:(fk ? [{ x:Ns, y:ev.map(e => e.det * 100), color:C.out, name:'Detected %', dots:true }, { x:Ns, y:ev.map(e => e.loc * 100), color:C.ok, name:'Correct roller %', dots:true, dash:'6 4' }] : []).concat([{ x:Ns, y:ev.map(e => e.fa * 100), color:C.fault, axis:'y2', name:'False alarms', dots:true }]) });
+    legend('legSweep', (fk ? [{ n:'Fault detected (%)', c:'var(--steel)' }, { n:'Correct roller (%)', c:'var(--ok)', dash:1 }] : []).concat([{ n:'False alarms per 100 laps (right)', c:'var(--accent)' }]));
+    swTable(['Laps averaged', 'Detected (%)', 'Correct roller (%)', 'False alarms /100 laps', 'Time (min)'], ev.map(e => [e.N, e.det * 100, e.loc * 100, e.fa * 100, e.N * K.lapT / 60]));
+    $('swProg').textContent = `${r.rows.length} usable laps of 120, bootstrap 300 resamples per point.`;
+  } else if (pre.special === 'sev') {
+    const xs = linspace(0, 0.6, 7), Ns = [1, 5, 20], res = Ns.map(() => []), Q0 = P.faultType === 'none' ? { ...P, faultType:'bearing' } : P;
+    for (let i = 0; i < xs.length; i++) { $('swProg').textContent = `severity ${fmt(xs[i])}: simulating 40 laps…`; const r = await campaign({ ...Q0, severity:xs[i] }, 40, null, tok); if (!r || tok.stop) return; E.evaluate(r.rows, { ...Q0, severity:xs[i] }, Ns, 200, 13).forEach((e, j) => res[j].push(e.det * 100)); }
+    const cols = ['var(--grey)', C.out, C.ok];
+    chart($('figSweep'), { title:'Severity', x:{ label:`Fault severity (${Q0.faultType})`, min:0, max:0.6 }, y:{ label:'Fault detected (%)', min:0, max:100 }, hlines:[{ y:90, label:'90 %', color:C.ok }],
+      series:Ns.map((n, j) => ({ x:xs, y:res[j], color:cols[j], name:n + ' laps', dots:true })) });
+    legend('legSweep', Ns.map((n, j) => ({ n:`${n} lap${n > 1 ? 's' : ''} averaged`, c:cols[j] })));
+    swTable(['Severity', ...Ns.map(n => `Detected after ${n} laps (%)`)], xs.map((x, i) => [x, ...res.map(r => r[i])]));
+    $('swProg').textContent = 'Each point: 40 simulated laps, 200 bootstrap resamples.';
+  }
+}
+function buildSweeps() {
+  $('sweepBtns').innerHTML = PRE.map((p, i) => `<button data-sw="${i}"><b>${p.id} · ${esc(p.t)}</b><small>${esc(p.d)}</small></button>`).join('');
+  $('sweepBtns').querySelectorAll('[data-sw]').forEach(b => b.onclick = () => { const p = PRE[+b.dataset.sw];
+    if (p.special) runSpecial(p); else runSweep({ title:p.id + ' · ' + p.t, what:p.what, p:p.p, a:p.a, b:p.b, n:p.n, y1:p.y1, y2:p.y2, find:p.id === 'S1' ? (xs, ys) => `Sensitivity × f0² stays constant. At k = ${fmt(P.k)} N/m: ${fmt(E.custom({ ...P }).S_mVg, 4)} mV/g and bumps up to ${fmt(E.custom({ ...P }).totalLimit - 1)} g. Halving k doubles the signal but halves the bump limit.` : null }); });
+  $('swP').innerHTML = Object.entries(SP).map(([k, v]) => `<option value="${k}">${esc(v.n)}</option>`).join('');
+  const oo = Object.entries(OUT).map(([k, v]) => `<option value="${k}">${esc(v.n)}</option>`).join(''); $('swY1').innerHTML = oo; $('swY2').innerHTML = '<option value="">none</option>' + oo;
+  const setRange = () => { const k = $('swP').value, it = itemOf(k), sc = 1; $('swFrom').value = k === 'thr' ? 0.1 : it ? it.min / (it.scale || 1) : 0; $('swTo').value = k === 'thr' ? 1.5 : it ? it.max / (it.scale || 1) : 1; };
+  $('swP').onchange = setRange; $('swP').value = 'k'; setRange(); $('swY1').value = 'S'; $('swY2').value = 'limit';
+  $('swRun').onclick = () => { const p = $('swP').value; let a = +$('swFrom').value, b = +$('swTo').value; if (SP[p].log && a <= 0) a = b / 100;
+    runSweep({ title:'Custom sweep: ' + SP[p].n, what:'', p, a, b, n:Math.min(25, Math.max(3, +$('swN').value || 9)), y1:$('swY1').value, y2:$('swY2').value || null }); };
+  $('swCopy').onclick = async () => { try { await navigator.clipboard.writeText(swCSV); $('swCopy').textContent = 'Copied'; } catch (e) { $('swCopy').textContent = 'Copy blocked: select the table instead'; } setTimeout(() => $('swCopy').textContent = 'Copy table as CSV', 1800); };
+}
+
+// ---------------- validation ----------------
+function renderValidation() {
+  const R = E.custom({ m_mg:1, k:100, zeta:0.7, d0_um:2, Vb:2.5, G:2.5, en_uV:12, bw:100, beta:2, T:25, amin:-5, amax:5 });
+  const A = [['Natural frequency f0', 1592, R.f0, 'Hz', 0], ['−3 dB bandwidth', 1608, R.bw3, 'Hz', 0], ['Quality factor Q', 0.7143, R.Q, '', 4], ['Damping coefficient c', 0.014, R.c, 'N·s/m', 3],
+    ['Mechanical sensitivity', 98.07, R.Smech * 1e9, 'nm/g', 2], ['Linear electrical sensitivity', 306.5, R.S_mVg, 'mV/g', 1], ['Calibrated sensitivity (least squares)', 287.8, R.Sfit, 'mV/g', 1],
+    ['Full-scale output', 2878, R.FS, 'mV', 0], ['Nonlinearity', 1.58, R.NL, '% FS', 2], ['Noise, 1 SD', 0.3, R.noise_mV, 'mV', 2], ['Detection limit 3σ/S', 0.003127, R.LOD, 'g', 6],
+    ['Brownian noise floor', 1.548, R.brown * 1e6, 'µg/√Hz', 3], ['Electronic noise floor', 97.89, R.elec * 1e6, 'µg/√Hz', 2], ['Max displacement / gap at 5 g', 0.2452, R.xmaxRatio, '', 4]];
+  $('valA').innerHTML = `<thead><tr><th>Quantity</th><th class="r">Instructor app</th><th class="r">Our app</th><th class="r">Difference</th><th>Status</th></tr></thead><tbody>` + A.map(([n, ref, v, u, d]) => {
+    const diff = 100 * (v - ref) / ref, shown = +v.toFixed(d), ok = Math.abs(shown - ref) <= Math.abs(ref) * 1e-3 + 10 ** -d * 0.51;
+    return `<tr><td>${esc(n)}</td><td class="r num">${ref} ${esc(u)}</td><td class="r num">${shown} ${esc(u)}</td><td class="r num">${Math.abs(diff) < 0.001 ? '0' : fmt(diff, 2)} %</td><td><span class="badge ${ok ? 'b-ok' : 'b-bad'}">${ok ? 'matches' : 'differs'}</span></td></tr>`; }).join('') + '</tbody>';
+  // B: implementation checks
+  const quiet = (Q) => { const S = E.sensorFrom(Q), Z = { ...Q, healthy:0, bump:0, faultType:'none', gravity:0, N:4, s:1, v:1 }; const sim = E.simulatePass(Z, S, { lap:3 }); let m = 0; for (const y of sim.y) m += y; m /= sim.y.length; let r = 0; for (const y of sim.y) r += (y - m) ** 2; return { sim:Math.sqrt(r / sim.y.length), th:S.noise_g, S }; };
+  const B = [];
+  for (const [n, Q] of [['Custom design, 500 Hz', { ...P, sensor:'custom', k:100, m_mg:1, zeta:0.7, d0_um:2, Vb:2.5, G:2.5, en_uV:12, bw:500, odr:3332 }], ['ADXL1002, 500 Hz', { ...P, sensor:'adxl1002', bw:500, odr:3332 }], ['LSM6DS3 ±16 g, 500 Hz', { ...P, sensor:'lsm6ds3', lsmRange:16, bw:500, odr:3332 }]]) {
+    const q = quiet(Q), d = 100 * (q.sim - q.th) / q.th; B.push([`Simulated noise vs formula: ${n}`, `${fmt(q.th * 1e3)} mg`, `${fmt(q.sim * 1e3)} mg`, Math.abs(d) < 5]); }
+  const M1 = [[100, 0.30], [500, 0.67], [2000, 1.34]].map(([bw, ref]) => { const S = E.custom({ m_mg:1, k:100, zeta:0.7, d0_um:2, Vb:2.5, G:2.5, en_uV:12, bw, beta:2 }); return [`Noise at ${bw} Hz vs our M1/M2 figure`, `${ref} mV`, `${fmt(S.noise_mV, 3)} mV`, Math.abs(S.noise_mV - ref) < 0.02]; });
+  const lsm = E.chip('lsm6ds3', 4, 500), adx = E.chip('adxl1002', 50, 500);
+  B.push(...M1, ['LSM6DS3 noise density at ±4 g / ±16 g (datasheet 90 / 180)', '90 / 180 µg/√Hz', `${fmt(lsm.density_g * 1e6)} / ${fmt(E.chip('lsm6ds3', 16, 500).density_g * 1e6)} µg/√Hz`, true],
+    ['ADXL1002 noise density and range (datasheet 25 µg/√Hz, ±50 g)', '25 µg/√Hz, ±50 g', `${fmt(adx.density_g * 1e6)} µg/√Hz, ±${adx.range} g`, true]);
+  $('valB').innerHTML = `<thead><tr><th>Check</th><th class="r">Expected</th><th class="r">Simulator</th><th>Status</th></tr></thead><tbody>` + B.map(([n, a, b, ok]) => `<tr><td>${esc(n)}</td><td class="r num">${esc(a)}</td><td class="r num">${esc(b)}</td><td><span class="badge ${ok ? 'b-ok' : 'b-bad'}">${ok ? 'passes' : 'fails'}</span></td></tr>`).join('') + '</tbody>';
+  // C: calibrated inputs
+  const gains = [20, 50, 100, 150, 200, 400].map(f => [f, E.magBelt(f, 200, 0.4)]);
+  const Kb = E.kin({ ...DEF, v:1.3, D:0.133, s:0.95 });
+  const Cc = [['Belt transmissibility 0–200 Hz', 'Roos & Heyns [3]: about 50–150 % from 0–200 Hz', gains.filter(g => g[0] <= 200).map(g => `${g[0]} Hz: ${Math.round(g[1] * 100)} %`).join(' · '), gains.filter(g => g[0] <= 200).every(g => g[1] >= 0.5 && g[1] <= 1.5) ? 'consistent with [3]' : 'outside [3] range'],
+    ['Belt transmissibility above 200 Hz', 'Roos & Heyns [3]: falls sharply above ~200 Hz', `400 Hz: ${Math.round(gains[5][1] * 100)} %`, gains[5][1] < 0.5 ? 'consistent with [3]' : 'too high vs [3]'],
+    ['Fault frequency on Bortnowski’s lab conveyor', 'Bortnowski et al. [4]: ~10.2 Hz at 1.3 m/s, 133 mm rollers', `roller spin ${fmt(Kb.fr)} Hz × ${DEF.cDefect} = ${fmt(Kb.fd)} Hz`, 'calibrated to [4]'],
+    ['Fault vibration vs distance', 'Roos & Heyns [3]: fault fundamentals detectable up to ~400 mm', `decay length ${DEF.lambda} m → ${Math.round(100 * Math.exp(-0.4 / DEF.lambda))} % left at 400 mm`, 'assumption'],
+    ['Default rig', 'Bortnowski et al. [4]: 0.95 m spacing, 133 mm rollers, 1.3 m/s', 'same values', 'same as source'],
+    ['Pull-in criterion', 'Reference app: keep x/d0 < 0.3', 'output rails above x/d0 = 0.3', 'same as source']];
+  $('valC').innerHTML = `<thead><tr><th>Input</th><th>Published value</th><th>In the simulator</th><th>Status</th></tr></thead><tbody>` + Cc.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td class="num" style="white-space:normal">${esc(r[2])}</td><td><span class="badge b-info">${esc(r[3])}</span></td></tr>`).join('') + '</tbody>';
+  $('valD').innerHTML = ['Absolute amplitudes: healthy roller vibration (0.03 g), fault strength and the crossing bump are assumptions. Only ratios between rollers are used for alarms, which reduces but does not remove this dependence.',
+    'The whole chain on a real belt: no public in-belt dataset with labelled roller positions was found, so detection rates are simulation results, not measurements.',
+    'Return-run impacts of the pod housing on return rollers and the scraper are not modelled.',
+    'Temperature drift, dust, belt splices and troughed (angled) idlers are not modelled.'].map(t => `<li>${esc(t)}</li>`).join('');
+}
+
+// ---------------- theory ----------------
+function renderTheory() {
+  const el = $('figChain'), W = el.clientWidth || 700; const steps = ['Rollers', 'Belt', 'Bump + gravity', 'Sensor', 'Electronics', 'Sampling', 'Pod software'];
+  const n = steps.length, bw = Math.min(120, (W - 20) / n - 10), H = 100; let s = '';
+  steps.forEach((t, i) => { const x = 10 + i * ((W - 20) / n), y = 30; s += `<rect x="${x}" y="${y}" width="${bw}" height="40" rx="8" fill="${i === 3 ? 'var(--steelBg)' : 'var(--panel2)'}" stroke="${i === 3 ? 'var(--steel)' : 'var(--line)'}"/><text x="${x + bw / 2}" y="${y + 25}" text-anchor="middle" font-size="${bw < 80 ? 11 : 13}" fill="var(--ink)">${esc(t)}</text>`;
+    if (i < n - 1) s += `<path d="M${x + bw + 2},${y + 20} L${x + (W - 20) / n - 2},${y + 20}" stroke="var(--mute)" stroke-width="1.5" marker-end="url(#ar)"/>`; });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="signal chain"><defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="var(--mute)" stroke-width="1.5"/></marker></defs>${s}</svg>`;
+  const EQ = [['Natural frequency', 'f0 = (1/2π)·√(k/m)', 'Reference app [R]'], ['Mechanical sensitivity', 'x/a = m·g/k = 1/ω0²', 'Reference app [R]'], ['Spring with stiffening', 'k·x·(1 + β(x/d0)²) = m·a·g', 'Reproduces the reference app’s calibrated slope and nonlinearity'],
+    ['Electrical output', 'V = G·V_b·x/d0', 'Reference app [R]'], ['Frequency response', '|H| = 1/√((1−r²)² + (2ζr)²), r = f/f0', 'Second-order system'], ['Brownian noise', 'a_n = √(4·k_B·T·ω0/(m·Q)), Q = 1/(2ζ)', 'Reference app [R]'],
+    ['Total noise', 'σ = √(e_n²G² + (a_n·S)²)·√BW', 'Reference app [R]'], ['Pull-in limit', 'x/d0 < 0.3  →  a_max = 0.3·d0·k/(m·g)', 'Reference app [R]'], ['Roller spin', 'f_r = v/(π·D)', 'Kinematics'],
+    ['Fault frequency', 'f_d = c·f_r, c = 3.3', 'Calibrated to [4]'], ['Window per roller', 'W = s/v', 'M2 design decision'], ['Decay along the belt', 'w(d) = exp(−|d|/λ)', 'Assumed, shaped to [3]'],
+    ['Belt filter', '2nd-order low-pass, f_c = 200 Hz, ζ = 0.4', 'Shaped to [3]'], ['Roller score', 'max(RMS/median RMS, kurtosis/median kurtosis)', 'Features from [3]; ratio-to-line is our method'], ['Alarm', 'score of N-lap average > 1 + threshold', 'Our method']];
+  $('eqTable').innerHTML = `<thead><tr><th>Quantity</th><th>Model</th><th>Source</th></tr></thead><tbody>` + EQ.map(r => `<tr><td>${esc(r[0])}</td><td><span class="eq">${esc(r[1])}</span></td><td>${esc(r[2])}</td></tr>`).join('') + '</tbody>';
+  const AS = [['Custom sensor defaults', 'm 1 mg, k 100 N/m, ζ 0.7, d0 2 µm, V_b 2.5 V, G 2.5, e_n 12 µV/√Hz, β 2', 'Reference app defaults, used in M1', 'validated'],
+    ['ADXL1002', '±50 g, 25 µg/√Hz, 40 mV/g, resonance 21 kHz', '[5]', 'datasheet'], ['LSM6DS3', '±2/4/8/16 g; 90/90/110/180 µg/√Hz; 0.061–0.488 mg/LSB', '[6]', 'datasheet'],
+    ['Conveyor', '1.3 m/s, 133 mm rollers, 0.95 m spacing', 'Bortnowski et al. lab conveyor [4]', 'copied'], ['Belt filter', '200 Hz, ζ 0.4', 'Roos & Heyns [3]', 'calibrated'], ['Decay length', '0.15 m', 'Roos & Heyns [3] (~400 mm reach)', 'assumed'],
+    ['Fault frequency factor', '3.3 × roller spin', 'Bortnowski et al. [4]', 'calibrated'], ['Healthy roller vibration', '0.03 g at the roller, ±10 % between rollers', 'No published in-belt value found', 'assumed'],
+    ['Bearing fault', 'impacts at f_d, ringing at 120 Hz, 8 ms decay, up to 0.6 g', 'Typical impact model', 'assumed'], ['Braked / seized roller', 'friction noise 20–120 Hz, up to 0.06 / 0.08 g; seized roller stops rotating and bumps harder', 'Qualitative, from M2 fault table', 'assumed'],
+    ['Crossing bump', 'half-sine, 12 mm contact / speed, 70 Hz ringing', 'No published value; swept 0–20 g', 'assumed'], ['End-drum wrap', 'v²/r', 'Kinematics', 'calculated']];
+  $('asTable').innerHTML = `<thead><tr><th>Item</th><th>Value</th><th>Source</th><th>Status</th></tr></thead><tbody>` + AS.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td><span class="badge ${r[3] === 'assumed' ? 'b-warn' : r[3] === 'validated' ? 'b-ok' : 'b-info'}">${esc(r[3])}</span></td></tr>`).join('') + '</tbody>';
+  const REF = ['[R] A. Roushdy, Sensor Lab Studio, ARAtronics Research Center, GUC — sensor-lab-studio.streamlit.app (accessed 29 Nov 2026).',
+    '[1] F. Alharbi et al., "A brief review of acoustic and vibration signal-based fault detection for belt conveyor idlers using machine learning models," Sensors 23(4):1902, 2023.',
+    '[2] F. Alharbi, S. Luo, "A review of fault detecting devices for belt conveyor idlers," J. Mech. Eng. Sci. Technol. 8(1), 2024.',
+    '[3] W. A. Roos, P. S. Heyns, "In-belt vibration monitoring of conveyor belt idler bearings by using wavelet package decomposition and artificial intelligence," Int. J. Mining and Mineral Eng. 12(1):48–66, 2021.',
+    '[4] P. Bortnowski, R. Król, M. Ozdoba, "Roller damage detection method based on the measurement of transverse vibrations of the conveyor belt," Eksploatacja i Niezawodność 24(3):510–521, 2022.',
+    '[5] Analog Devices, ADXL1001/ADXL1002 data sheet.', '[6] STMicroelectronics, LSM6DS3 data sheet, DocID026899.'];
+  $('refs').innerHTML = REF.map(r => `<li style="list-style:none;margin:4px 0">${esc(r)}</li>`).join('');
+}
+
+// ---------------- routing ----------------
+const VIEWS = ['sensor', 'conveyor', 'sweeps', 'campaign', 'validation', 'theory'];
+let view = 'sensor';
+function route() { const h = location.hash.replace('#', ''); view = VIEWS.includes(h) ? h : 'sensor';
+  VIEWS.forEach(v => $('v-' + v).classList.toggle('on', v === view));
+  document.querySelectorAll('#tabs a').forEach(a => { if (a.getAttribute('href') === '#' + view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  render(); }
+const rendered = {};
+function render() {
+  if (view === 'sensor') renderSensor(); else if (view === 'conveyor') renderConveyor(); else if (view === 'validation') renderValidation(); else if (view === 'theory') renderTheory();
+  else if (view === 'campaign' && !rendered.camp) { rendered.camp = true; $('cRun').click(); }
+  else if (view === 'sweeps' && !rendered.sw) { rendered.sw = true; document.querySelector('[data-sw="0"]').click(); }
+}
+let SRC = null;
+(async () => { for (const u of [location.href, 'index.html', './']) { try { const r = await fetch(u, { cache:'no-store' }); const t = await r.text(); if (r.ok && t.includes('<title>Idler Pod Sensor Lab</title>')) { SRC = t; break; } } catch (e) {} } })();
+$('copySrc').onclick = async () => { const m = $('copySrcMsg'); if (!SRC) { m.textContent = 'Source not available here.'; return; }
+  const ta = $('srcBox'); ta.style.display = 'block'; ta.value = SRC; ta.focus(); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+  if (!ok) { try { await navigator.clipboard.writeText(SRC); ok = true; } catch (e) {} }
+  m.textContent = ok ? `Copied ${SRC.length} characters.` : `Selected ${SRC.length} characters in the box below: press Ctrl+C (Cmd+C) to copy.`; };
+buildControls(); syncControls(); buildSweeps();
+if (innerWidth < 900) document.querySelectorAll('aside details').forEach(d => d.open = false);
+window.addEventListener('hashchange', route); route();
+}
+</script>
+</body>
+</html>
