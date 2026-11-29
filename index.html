@@ -73,7 +73,8 @@ th{font-size:13px;color:var(--mute);font-weight:600}td.r,th.r{text-align:right}
 .prog{font-size:13px;color:var(--steel);min-height:20px}
 footer{padding:24px max(4vw,16px);color:var(--mute);font-size:13px;border-top:1px solid var(--line)}
 code{font-size:13px;overflow-wrap:anywhere}.eq{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:var(--panel2);padding:2px 6px;border-radius:6px}
-@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}aside{position:static;max-height:none;order:2}main{order:1}}
+#jump{display:none}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}aside{position:static;max-height:none;order:2}main{order:1}#jump{display:block;position:fixed;right:14px;bottom:14px;z-index:5;box-shadow:0 2px 10px rgba(0,0,0,.3)}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
 @media(prefers-reduced-motion:no-preference){.pod{transition:transform .4s ease}}
 </style>
@@ -89,6 +90,7 @@ code{font-size:13px;overflow-wrap:anywhere}.eq{font-family:ui-monospace,Menlo,Co
   </nav>
 </header>
 
+<button id="jump" class="primary" type="button">Settings ↓</button>
 <div class="wrap">
 <aside id="controls" aria-label="Parameters"></aside>
 <main>
@@ -143,7 +145,7 @@ code{font-size:13px;overflow-wrap:anywhere}.eq{font-family:ui-monospace,Menlo,Co
   <div class="card"><h3 id="swTitle">Pick a sweep above</h3><p id="swWhat" class="mute"></p>
     <div class="fig tall" id="figSweep"></div><div class="legend" id="legSweep"></div><div class="prog" id="swProg"></div>
     <div class="note" id="swFind" style="display:none"></div>
-    <div class="row" style="justify-content:flex-end"><button id="swCopy" style="flex:0 0 auto">Copy table as CSV</button></div>
+    <div class="row" style="justify-content:flex-end"><button id="swCopy" style="flex:0 0 auto">Copy table as CSV</button><button id="swDl" style="flex:0 0 auto">Download CSV</button></div>
     <div class="scroll"><table id="swTable"></table></div></div>
 </section>
 
@@ -893,7 +895,7 @@ const OUT = {
   noise:{ n:'Noise (mg rms)', f:S => S.noise_g * 1e3 }, lod:{ n:'Detection limit (mg)', f:S => S.LOD * 1e3 }, limit:{ n:'Max bump before pull-in / clipping (g)', f:(S, Q) => Math.max(0, Rg(S, Q) - (Q.gravity ? 1 : 0)) },
   use:{ n:'Limit used at peak load (%)', f:(S, Q) => 100 * peakLoad(Q).need / Rg(S, Q) }, drum:{ n:'End-drum wrap (g)', f:(S, Q) => E.kin(Q).drumG }, g200:{ n:'Gain at 200 Hz (×)', f:S => E.magSensor(200, S.f0, S.zeta) },
   win:{ n:'Window per roller (ms)', f:(S, Q) => E.kin(Q).W * 1000 }, fr:{ n:'Roller spin (Hz)', f:(S, Q) => E.kin(Q).fr }, lph:{ n:'Laps per hour', f:(S, Q) => E.kin(Q).lapsPerHour },
-  det:{ n:'Detection after N laps (%) · runs simulation', sim:true }, fa:{ n:'False alarms per 100 laps · runs simulation', sim:true }, loc:{ n:'Correct roller (%) · runs simulation', sim:true } };
+  det:{ n:'Detection after N laps (%)', sim:true }, fa:{ n:'False alarms per 100 laps', sim:true }, loc:{ n:'Correct roller (%)', sim:true } };
 const PRE = [
   { id:'S1', t:'Spring stiffness', d:'signal vs bump limit', p:'k', a:25, b:400, n:9, y1:'S', y2:'limit',
     what:'Stiffer springs move the weight less: a smaller signal, but a higher bump limit and a higher natural frequency. Every point still covers the 200 Hz fault band.' },
@@ -918,7 +920,7 @@ const SIM_LAPS = 120; // laps per simulated sweep point (40 gave ±10 % scatter 
 // long laps (slow belt, many rollers) are capped by a sample budget so one sweep point stays under ~10 s; never below 40 laps
 const lapsFor = Q => { const T = Q.N * Q.s / Q.v; return Math.max(40, Math.min(SIM_LAPS, Math.floor(1.2e7 / (T * 8000)))); };
 async function simMetric(Q, laps, tok) { const r = await campaign(Q, laps, null, tok); if (!r) return null; const e = E.evaluate(r.rows, Q, [Math.min(Q.nAvg, Math.max(1, r.rows.length))], 300, 3)[0]; return { det:e.det * 100, fa:e.fa * 100, loc:e.loc * 100, bad:r.bad }; }
-function swStart() { const f = $('figSweep'); f._draw = null; const sv = f.querySelector('svg'); if (sv) sv.innerHTML = `<text x="20" y="40" font-size="14" fill="var(--mute)">Running…</text>`; $('legSweep').innerHTML = ''; $('swTable').innerHTML = '';
+function swStart() { swCSV = ''; const f = $('figSweep'); f._draw = null; const sv = f.querySelector('svg'); if (sv) sv.innerHTML = `<text x="20" y="40" font-size="14" fill="var(--mute)">Running…</text>`; $('legSweep').innerHTML = ''; $('swTable').innerHTML = '';
   const card = $('swTitle').closest('.card'); if (card.getBoundingClientRect().top > innerHeight * 0.6) card.scrollIntoView({ behavior:'smooth', block:'start' }); }
 async function runSweep(cfg) {
   if (swTok) swTok.stop = true; const tok = swTok = { stop:false }; swStart();
@@ -977,6 +979,11 @@ async function runSpecial(pre) {
     legend('legSweep', (fk ? [{ n:'Fault detected (%)', c:'var(--steel)' }, { n:'Correct roller (%)', c:'var(--ok)', dash:1 }] : []).concat([{ n:'False alarms per 100 laps (right)', c:'var(--accent)' }]));
     swTable(['Laps averaged', 'Detected (%)', 'Correct roller (%)', 'False alarms /100 laps', 'Time (min)'], ev.map(e => [e.N, e.det * 100, e.loc * 100, e.fa * 100, e.N * K.lapT / 60]));
     $('swProg').textContent = `${r.rows.length} usable laps of 120, bootstrap 300 resamples per point.`;
+    const mins = n => fmt(n * K.lapT / 60, 2) + ' min', e1 = ev[0], okAt = ev.find(e => (!fk || (e.det >= 0.9 && e.loc >= 0.95)) && e.fa < 0.01), eN = ev.find(e => e.N === P.nAvg);
+    $('swFind').style.display = ''; $('swFind').textContent = (fk ? `One lap finds the fault ${fmt(e1.det * 100, 2)} % of the time with ${fmt(e1.fa * 100, 2)} false alarms per 100 laps. ` : `With no fault, one lap gives ${fmt(e1.fa * 100, 2)} false alarms per 100 laps. `)
+      + (okAt ? `Averaging ${okAt.N} laps (${mins(okAt.N)} at ${fmt(P.v)} m/s) is the fewest that meets ${fk ? 'all three targets (detection ≥ 90 %, correct roller ≥ 95 %, < 1 false alarm per 100 laps)' : 'the false-alarm target (< 1 per 100 laps)'}. ` : `No lap count up to 60 meets all the targets. `)
+      + (eN ? `At the current ${P.nAvg} laps (${mins(P.nAvg)})${fk ? `: ${fmt(eN.det * 100, 3)} % detected,` : ':'} ${fmt(eN.fa * 100, 2)} false alarms per 100 laps. ` : '')
+      + `More laps cost time but remove random variation; the lap count needed changes by a few laps between runs.`;
   } else if (pre.special === 'sev') {
     const xs = linspace(0, 0.6, 7), Ns = [1, 5, 20], res = Ns.map(() => []), Q0 = P.faultType === 'none' ? { ...P, faultType:'bearing' } : P;
     for (let i = 0; i < xs.length; i++) { $('swProg').textContent = `severity ${fmt(xs[i])}: simulating ${lapsFor(Q0)} laps…`; const r = await campaign({ ...Q0, severity:xs[i] }, lapsFor(Q0), null, tok); if (!r || tok.stop) return; E.evaluate(r.rows, { ...Q0, severity:xs[i] }, Ns, 300, 13).forEach((e, j) => res[j].push(e.det * 100)); }
@@ -998,12 +1005,20 @@ function buildSweeps() {
       return `Detection is highest (${fmt(ys.y2[bi], 3)} %) at ${fmt(xs[bi])} ${unit}; within 5 points of that from ${fmt(Math.min(...good))} to ${fmt(Math.max(...good))} ${unit}. Scatter between neighbouring points is a few percent.`; };
     if (p.special) runSpecial(p); else runSweep({ title:p.id + ' · ' + p.t, what:p.what, p:p.p, a:p.a, b:p.b, n:p.n, y1:p.y1, y2:p.y2, find:p.id === 'S3' ? (xs, ys) => bestOf(xs, ys, 'Hz') : p.id === 'S6' ? (xs, ys) => bestOf(xs, ys, 'm/s') : p.id === 'S1' ? (xs, ys) => `Sensitivity × f0² stays constant. At k = ${fmt(P.k)} N/m: ${fmt(E.custom({ ...P }).S_mVg, 4)} mV/g and bumps up to ${fmt(Math.max(0, E.custom({ ...P }).totalLimit - (P.gravity ? 1 : 0)))} g. Halving k doubles the signal but halves the total shaking limit; the bump limit falls even faster because gravity takes its 1 g first.` : null }); });
   $('swP').innerHTML = Object.entries(SP).map(([k, v]) => `<option value="${k}">${esc(v.n)}</option>`).join('');
-  const oo = Object.entries(OUT).map(([k, v]) => `<option value="${k}">${esc(v.n)}</option>`).join(''); $('swY1').innerHTML = oo; $('swY2').innerHTML = '<option value="">none</option>' + oo;
+  const oo = Object.entries(OUT).map(([k, v]) => `<option value="${k}">${esc(v.n)}${v.sim ? " · runs simulation" : ""}</option>`).join(''); $('swY1').innerHTML = oo; $('swY2').innerHTML = '<option value="">none</option>' + oo;
   const setRange = () => { const k = $('swP').value, it = itemOf(k), sc = 1; $('swFrom').value = k === 'thr' ? 0.1 : it ? it.min / (it.scale || 1) : 0; $('swTo').value = k === 'thr' ? 1.5 : it ? it.max / (it.scale || 1) : 1; };
   $('swP').onchange = setRange; $('swP').value = 'k'; setRange(); $('swY1').value = 'S'; $('swY2').value = 'limit';
-  $('swRun').onclick = () => { const p = $('swP').value; let a = +$('swFrom').value, b = +$('swTo').value; if (SP[p].log && a <= 0) a = b / 100;
+  $('swRun').onclick = () => { const p = $('swP').value, fv = $('swFrom').value.trim(), tv = $('swTo').value.trim(); let a = +fv, b = +tv;
+    if (fv === '' || tv === '' || !isFinite(a) || !isFinite(b) || a === b) { $('swProg').textContent = 'Enter two different numbers in From and To.'; $('swTitle').closest('.card').scrollIntoView({ behavior:'smooth', block:'start' }); return; }
+    if (SP[p].log && a <= 0) { if (b <= 0) { $('swProg').textContent = `${SP[p].n} is swept on a log scale: From and To must be above 0.`; return; } a = b / 100; }
+    if (SP[p].log && b <= 0) b = a * 100;
     runSweep({ title:'Custom sweep: ' + SP[p].n, what:'', p, a, b, n:Math.min(25, Math.max(3, +$('swN').value || 9)), y1:$('swY1').value, y2:$('swY2').value || null }); };
-  $('swCopy').onclick = async () => { try { await navigator.clipboard.writeText(swCSV); $('swCopy').textContent = 'Copied'; } catch (e) { $('swCopy').textContent = 'Copy blocked: select the table instead'; } setTimeout(() => $('swCopy').textContent = 'Copy table as CSV', 1800); };
+  $('swCopy').onclick = async () => { if (!swCSV) return; let ok = false;
+    try { await navigator.clipboard.writeText(swCSV); ok = true; } catch (e) {}
+    if (!ok) { const ta = document.createElement('textarea'); ta.value = swCSV; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0'; document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch (e) {} ta.remove(); }
+    $('swCopy').textContent = ok ? 'Copied' : 'Copy blocked: use Download CSV'; setTimeout(() => $('swCopy').textContent = 'Copy table as CSV', 1800); };
+  $('swDl').onclick = () => { if (!swCSV) return; const a = document.createElement('a'), name = ($('swTitle').textContent || 'sweep').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
+    a.href = URL.createObjectURL(new Blob([swCSV + '\n'], { type:'text/csv' })); a.download = (name || 'sweep') + '.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 }
 
 // ---------------- validation ----------------
@@ -1092,6 +1107,10 @@ $('copySrc').onclick = async () => { const m = $('copySrcMsg'); if (!SRC) { m.te
   let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
   if (!ok) { try { await navigator.clipboard.writeText(SRC); ok = true; } catch (e) {} }
   m.textContent = ok ? `Copied ${SRC.length} characters.` : `Selected ${SRC.length} characters in the box below: press Ctrl+C (Cmd+C) to copy.`; };
+{ const jb = $('jump'), side = $('controls'); // phone/tablet: settings sit below the results, so offer a jump between them
+  const atSide = () => side.getBoundingClientRect().top < innerHeight * 0.5, label = () => { jb.textContent = atSide() ? '↑ Results' : 'Settings ↓'; };
+  addEventListener('scroll', label, { passive:true }); addEventListener('resize', label);
+  jb.onclick = () => { (atSide() ? document.querySelector('main') : side).scrollIntoView({ block:'start' }); label(); }; }
 buildControls(); syncControls(); buildSweeps();
 if (innerWidth < 900) document.querySelectorAll('aside details').forEach(d => d.open = false);
 window.addEventListener('hashchange', route); route();
