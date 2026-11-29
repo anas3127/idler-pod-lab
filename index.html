@@ -150,7 +150,7 @@ code{font-size:13px;overflow-wrap:anywhere}.eq{font-family:ui-monospace,Menlo,Co
   <div class="card"><h3>Virtual test campaign</h3>
     <p>Runs the conveyor for many laps with fresh random vibration and noise each lap, then asks: after averaging N laps, does the pod flag the faulty roller, name it correctly, and stay quiet about the healthy ones? Uses everything set on the left.</p>
     <div class="row">
-      <div><label class="small mute" for="cLaps">Laps to simulate</label><select id="cLaps"><option>40</option><option>80</option><option selected>120</option><option>200</option></select></div>
+      <div><label class="small mute" for="cLaps">Laps to simulate (per fault position)</label><select id="cLaps"><option>40</option><option>80</option><option selected>120</option><option>200</option></select></div>
       <div><label class="small mute" for="cMode">Fault position</label><select id="cMode"><option value="one">Roller set on the left</option><option value="all">Every roller in turn</option></select></div>
       <div style="flex:0 0 auto"><button class="primary" id="cRun">Run campaign</button></div>
     </div><div class="prog" id="cProg"></div></div>
@@ -656,41 +656,53 @@ const linspace = (a, b, n) => Array.from({ length: n }, (_, i) => a + (b - a) * 
 // ---------------- derived numbers ----------------
 const Rg = (S, P) => (S.kind === 'custom' ? S.totalLimit : S.range);
 let healthyRef = { key: '', v: NaN };
-function healthyAtPod(P0) { // median window RMS on a healthy line, ideal sensor
-  const key = ['v','D','s','N','healthy','spread','lambda','fBelt','zBelt','seed','bump'].map(k => P0[k]).join('|'); if (healthyRef.key === key) return healthyRef.v;
-  const Q = { ...P0, faultType:'none', sensor:'adxl1002', bw:1000, odr:3332, bump:Math.max(0.5, P0.bump) }, S = E.sensorFrom(Q);
-  const a = E.analysePass(E.simulatePass({ ...Q, healthy:P0.healthy }, { ...S, density_g:1e-9 }, { lap:1 }), Q); const v = E.median(a.feats.map(f => f.rms)) || NaN;
-  healthyRef = { key, v }; return v; }
+function healthyAtPod(P0) { // healthy-roller vibration the pod scores: median window RMS on a healthy line, ideal sensor
+  // No crossing bump and no gravity here: the bump is not roller vibration, and its ringing would leak into the
+  // windows and inflate the reference (it used to grow with the bump size). Windows use the true crossing times and
+  // leave out the same span around each crossing that the pod software leaves out. Median over 5 laps.
+  const key = ['v','D','s','N','healthy','spread','lambda','fBelt','zBelt','seed'].map(k => P0[k]).join('|'); if (healthyRef.key === key) return healthyRef.v;
+  const Q = { ...P0, faultType:'none', sensor:'adxl1002', bw:1000, odr:3332, bump:0, gravity:0 }, S = { ...E.sensorFrom(Q), density_g:1e-9 }, K = E.kin(Q);
+  const half = Math.round(0.5 * K.W * Q.odr), ex = Math.round((K.Tb + 0.03) * Q.odr), per = [];
+  for (let lap = 1; lap <= 5; lap++) {
+    const sim = E.simulatePass(Q, S, { lap }), y = sim.y;
+    per.push(E.median(sim.cross.map(c => { const cc = Math.round(c * Q.odr); let s = 0, s2 = 0, n = 0;
+      for (let j = Math.max(0, cc - half); j < Math.min(y.length, cc + half); j++) { if (Math.abs(j - cc) <= ex) continue; s += y[j]; s2 += y[j] * y[j]; n++; }
+      return n ? Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2)) : NaN; })));
+  }
+  const v = E.median(per) || NaN; healthyRef = { key, v }; return v; }
+// largest steady load across the sensing axis: the crossing bump on the carry run or the end-drum wrap (v²/r), plus gravity
+function peakLoad(P0) { const drum = E.kin(P0).drumG, g = P0.gravity ? 1 : 0, byDrum = drum > P0.bump;
+  return { need:Math.max(P0.bump, drum) + g, byDrum, drum, label:byDrum ? `end-drum wrap ${fmt(drum)} g` : `bump ${fmt(P0.bump)} g` }; }
 function reqs(S, P0) {
-  const hp = healthyAtPod(P0), g200 = E.magSensor(200, S.f0, S.zeta), lim = Rg(S, P0), need = P0.bump + (P0.gravity ? 1 : 0);
+  const hp = healthyAtPod(P0), g200 = E.magSensor(200, S.f0, S.zeta), lim = Rg(S, P0), L = peakLoad(P0), need = L.need;
   return [
     { r:'Passes the fault band unchanged', t:'gain at 200 Hz within ±10 %', v:g200.toFixed(3) + '×', ok:g200 > 0.9 && g200 < 1.1 },
     { r:'Listens wide enough', t:'readout bandwidth ≥ 200 Hz', v:fmt(P0.bw) + ' Hz', ok:P0.bw >= 200 },
     { r:'No aliasing', t:'sampling rate ≥ 2 × readout bandwidth', v:`${P0.odr} Hz vs ${fmt(2 * P0.bw)} Hz`, ok:P0.odr >= 2 * P0.bw },
-    { r:'Survives the bumps', t:`limit ≥ bump + gravity = ${fmt(need)} g`, v:`${fmt(lim)} g (${S.kind === 'custom' ? 'pull-in' : 'range'})`, ok:lim >= need },
-    { r:'Quiet enough', t:`noise ≤ 20 % of healthy roller vibration at the pod (${fmt(hp * 1e3)} mg)`, v:`${fmt(S.noise_g * 1e3)} mg`, ok:S.noise_g <= 0.2 * hp } ]
+    { r:'Survives the bumps', t:`limit ≥ larger of bump (${fmt(P0.bump)} g) and end-drum wrap (${fmt(L.drum)} g), plus gravity = ${fmt(need)} g`, v:`${fmt(lim)} g (${S.kind === 'custom' ? 'pull-in' : 'range'})`, ok:lim >= need },
+    { r:'Quiet enough', t:`noise ≤ 20 % of the healthy roller vibration the pod scores (${fmt(hp * 1e3)} mg), i.e. ≤ ${fmt(0.2 * hp * 1e3)} mg`, v:`${fmt(S.noise_g * 1e3)} mg`, ok:S.noise_g <= 0.2 * hp } ]
     .concat(S.kind === 'custom' ? [{ r:'Linear', t:'nonlinearity ≤ 2 % of full scale', v:fmt(S.NL) + ' %', ok:S.NL <= 2 }] : []);
 }
 
 // ---------------- view: sensor ----------------
 function kpi(t, big, sub, cls = '') { return `<div class="kpi ${cls}"><span class="t">${esc(t)}</span><b>${big}</b><span>${sub}</span></div>`; }
 function renderSensor() {
-  const S = E.sensorFrom(P), need = P.bump + (P.gravity ? 1 : 0), lim = Rg(S, P), use = need / lim;
+  const S = E.sensorFrom(P), L = peakLoad(P), need = L.need, lim = Rg(S, P), use = need / lim;
   let k = '';
   if (S.kind === 'custom') {
     k += kpi('Sensitivity', `${fmt(S.S_mVg, 4)} <small style="font-size:16px">mV/g</small>`, `calibrated ${fmt(S.Sfit, 4)} mV/g over ±${fmt(P.calRange)} g · weight moves ${fmt(S.Smech * 1e9, 4)} nm/g`);
     k += kpi('Follows vibration up to', `${fmt(S.bw3, 4)} <small style="font-size:16px">Hz</small>`, `natural frequency ${fmt(S.f0, 4)} Hz · Q = ${fmt(S.Q)}`);
     k += kpi('Noise', `${fmt(S.noise_mV)} <small style="font-size:16px">mV</small>`, `= ${fmt(S.noise_g * 1e3)} mg rms at ${fmt(P.bw)} Hz · ${fmt(S.density_g * 1e6)} µg/√Hz`);
     k += kpi('Detection limit', `${fmt(S.LOD * 1e3)} <small style="font-size:16px">mg</small>`, '3 × noise ÷ calibrated sensitivity');
-    k += kpi('Max total shaking', `${fmt(S.totalLimit)} <small style="font-size:16px">g</small>`, `before pull-in (x/d0 = 0.3) · bumps ≤ ${fmt(S.totalLimit - (P.gravity ? 1 : 0))} g`, S.totalLimit < need ? 'bad' : '');
-    k += kpi('Gap used at peak bump', `${Math.round(use * 30)} <small style="font-size:16px">%</small>`, `bump ${fmt(P.bump)} g + gravity · limit 30 %`, use >= 1 ? 'bad' : use > 0.8 ? 'warn' : '');
+    k += kpi('Max total shaking', `${fmt(S.totalLimit)} <small style="font-size:16px">g</small>`, `before pull-in (x/d0 = 0.3) · bumps ≤ ${fmt(Math.max(0, S.totalLimit - (P.gravity ? 1 : 0)))} g`, S.totalLimit < need ? 'bad' : '');
+    k += kpi('Gap used at peak load', `${Math.round(use * 30)} <small style="font-size:16px">%</small>`, `${L.label} + gravity · limit 30 %`, use >= 1 ? 'bad' : use > 0.8 ? 'warn' : '');
   } else {
     k += kpi('Sensitivity', S.S_mVg ? `${S.S_mVg} <small style="font-size:16px">mV/g</small>` : `${S.lsb_mg} <small style="font-size:16px">mg/LSB</small>`, S.S_mVg ? 'analog output, datasheet' : 'digital output, datasheet');
     k += kpi('Follows vibration up to', S.bw3 ? `${fmt(S.bw3)} <small style="font-size:16px">Hz</small>` : `${fmt(P.bw)} <small style="font-size:16px">Hz</small>`, S.bw3 ? `resonance ${fmt(S.f0)} Hz (datasheet)` : 'set by the chip filter / readout bandwidth');
     k += kpi('Noise', `${fmt(S.noise_g * 1e3)} <small style="font-size:16px">mg</small>`, `${fmt(S.density_g * 1e6)} µg/√Hz × √${fmt(P.bw)} Hz`);
     k += kpi('Detection limit', `${fmt(S.LOD * 1e3)} <small style="font-size:16px">mg</small>`, '3 × noise');
     k += kpi('Range', `±${S.range} <small style="font-size:16px">g</small>`, 'full scale (datasheet)', S.range < need ? 'bad' : '');
-    k += kpi('Range used at peak bump', `${Math.round(use * 100)} <small style="font-size:16px">%</small>`, `bump ${fmt(P.bump)} g + gravity`, use >= 1 ? 'bad' : use > 0.8 ? 'warn' : '');
+    k += kpi('Range used at peak load', `${Math.round(use * 100)} <small style="font-size:16px">%</small>`, `${L.label} + gravity`, use >= 1 ? 'bad' : use > 0.8 ? 'warn' : '');
   }
   $('sensorKpis').innerHTML = k;
   // response
@@ -713,9 +725,9 @@ function renderSensor() {
 function drawInside(S, use) {
   const el = $('figInside'), W = el.clientWidth || 500, H = el.clientHeight || 230; let s = '';
   if (S.kind === 'custom') {
-    $('insideTitle').textContent = 'Inside the sensor at the peak bump';
-    const frac = Math.min(1, use * 0.3); // x/d0
-    $('insideText').textContent = `At ${fmt(P.bump)} g bump plus gravity the weight moves ${fmt((P.bump + (P.gravity ? 1 : 0)) * S.Smech * 1e9)} nm, using ${Math.round(Math.min(1, use) * 30)} % of the ${fmt(P.d0_um)} µm gap. Past 30 % the weight snaps onto the plate (pull-in).`;
+    $('insideTitle').textContent = 'Inside the sensor at the peak load';
+    const frac = Math.min(1, use * 0.3), L = peakLoad(P); // x/d0
+    $('insideText').textContent = `At the peak load (${L.label} plus gravity) the weight moves ${fmt(L.need * S.Smech * 1e9)} nm, using ${Math.round(Math.min(1, use) * 30)} % of the ${fmt(P.d0_um)} µm gap. Past 30 % the weight snaps onto the plate (pull-in).`;
     const cx = W / 2, cy = H / 2 - 4, gap = Math.min(70, W / 7), mw = Math.min(150, W / 3.6), mh = 82, dx = frac * gap, hit = use >= 1;
     s += `<rect x="${cx - mw / 2 - gap - 70}" y="${cy - 80}" width="${mw + 2 * gap + 140}" height="160" rx="12" fill="var(--panel2)" stroke="var(--line)"/>`;
     s += `<rect x="${cx + mw / 2}" y="${cy - mh / 2}" width="${gap * 0.3}" height="${mh}" fill="var(--accentBg)"/>`;
@@ -725,14 +737,14 @@ function drawInside(S, use) {
     s += `<g class="pod" style="transform:translateX(${dx}px)"><rect x="${cx - mw / 2}" y="${cy - mh / 2}" width="${mw}" height="${mh}" rx="8" fill="${hit ? 'var(--accent)' : 'var(--ink)'}" opacity=".88"/><text x="${cx}" y="${cy + 5}" text-anchor="middle" font-size="14" fill="var(--panel)" font-weight="600">weight ${fmt(P.m_mg)} mg</text></g>`;
     s += `<text x="${cx + mw / 2 + gap / 2}" y="${cy + 72}" text-anchor="middle" font-size="12" fill="var(--mute)">${fmt(P.d0_um * (1 - frac), 2)} µm</text><text x="${cx - mw / 2 - gap / 2}" y="${cy + 72}" text-anchor="middle" font-size="12" fill="var(--mute)">${fmt(P.d0_um * (1 + frac), 2)} µm</text>`;
     s += `<text x="${cx + mw / 2 + 2}" y="${cy - mh / 2 - 6}" font-size="11" fill="var(--accent)">danger zone</text>`;
-    if (hit) s += `<text x="${cx}" y="${H - 6}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--accent)">Pull-in: the weight snaps to the plate at this bump size</text>`;
+    if (hit) s += `<text x="${cx}" y="${H - 6}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--accent)">Pull-in: the weight snaps to the plate at this load</text>`;
   } else {
-    $('insideTitle').textContent = 'Range used at the peak bump';
-    $('insideText').textContent = `A commercial chip has no gap to watch; what matters is whether bump plus gravity stays inside its full-scale range of ±${S.range} g.`;
+    $('insideTitle').textContent = 'Range used at the peak load';
+    $('insideText').textContent = `A commercial chip has no gap to watch; what matters is whether the peak load (the larger of the crossing bump and the end-drum wrap, plus gravity) stays inside its full-scale range of ±${S.range} g.`;
     const bw = W - 80, x0 = 40, y = H / 2 - 10, u = Math.min(1, use);
     s += `<rect x="${x0}" y="${y}" width="${bw}" height="26" rx="6" fill="var(--panel2)" stroke="var(--line)"/><rect x="${x0}" y="${y}" width="${bw * u}" height="26" rx="6" fill="${use >= 1 ? 'var(--accent)' : 'var(--steel)'}"/>`;
     s += `<text x="${x0}" y="${y - 10}" font-size="13" fill="var(--mute)">0 g</text><text x="${x0 + bw}" y="${y - 10}" text-anchor="end" font-size="13" fill="var(--mute)">±${S.range} g</text>`;
-    s += `<text x="${x0}" y="${y + 50}" font-size="14" fill="var(--ink)">${fmt(P.bump + (P.gravity ? 1 : 0))} g peak = ${Math.round(use * 100)} % of range${use >= 1 ? ' · clipped' : ''}</text>`;
+    s += `<text x="${x0}" y="${y + 50}" font-size="14" fill="var(--ink)">${fmt(peakLoad(P).need)} g peak =${Math.round(use * 100)} % of range${use >= 1 ? ' · clipped' : ''}</text>`;
   }
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="sensor state">${s}</svg>`;
 }
@@ -777,7 +789,8 @@ function renderConveyor() {
     const mr = labels.map((_, j) => rows.reduce((s, r) => s + r[j].rms, 0) / rows.length), mk = labels.map((_, j) => rows.reduce((s, r) => s + r[j].kurt, 0) / rows.length);
     const A = E.alarms(mr, mk, P.thr); draw(A.score);
     const fl = A.flag.map((f, i) => f ? i + 1 : 0).filter(Boolean);
-    $('avgProg').textContent = `${rows.length} of ${P.nAvg} laps usable · flagged: ${fl.length ? 'roller ' + fl.join(', ') : 'none'}` + (fk >= 0 ? (A.flag[fk] ? ' · fault found' : ' · fault missed') : ''); };
+    const fals = fl.filter(r => r !== fk + 1).length;
+    $('avgProg').textContent = `${rows.length} of ${P.nAvg} laps usable · flagged: ${fl.length ? 'roller ' + fl.join(', ') : 'none'}` + (fk >= 0 ? (A.flag[fk] ? ' · fault found' : ' · fault missed') : '') + (fals ? ` · ${fals} false alarm${fals > 1 ? 's' : ''} (healthy roller${fals > 1 ? 's' : ''} flagged)` : ''); };
   setTimeout(step, 30);
   // spectrum
   const fsO = P.odr, half = Math.round(K.W / 2 * fsO), ex = Math.round((K.Tb + 0.03) * fsO);
@@ -823,7 +836,9 @@ $('cRun').onclick = async () => {
   if (campTok) campTok.stop = true; const tok = campTok = { stop:false };
   const laps = +$('cLaps').value, mode = $('cMode').value, Ns = NS_ALL.filter(n => n <= laps / 2).concat(NS_ALL.includes(P.nAvg) || P.nAvg > laps / 2 ? [] : [P.nAvg]).sort((a, b) => a - b);
   const positions = mode === 'all' && P.faultType !== 'none' ? Array.from({ length:P.N }, (_, i) => i + 1) : [P.faultRoller];
-  const perPos = mode === 'all' ? Math.max(20, Math.round(laps / positions.length)) : laps;
+  // every-roller mode simulates the full lap count at each position, so averages of up to laps/2 are drawn from
+  // enough distinct laps (it used to split the laps across positions: 20 per position, resampled up to 50 times)
+  const perPos = laps;
   let agg = Ns.map(N => ({ N, det:0, loc:0, fa:0 })), bad = 0, hits = 0, tot = 0;
   for (let pi = 0; pi < positions.length; pi++) {
     const Q = { ...P, faultRoller:positions[pi] };
@@ -832,7 +847,7 @@ $('cRun').onclick = async () => {
     const ev = E.evaluate(res.rows, Q, Ns, 300, 7 + pi);
     ev.forEach(e => { const a = agg.find(x => x.N === e.N); a.det += e.det / positions.length; a.loc += e.loc / positions.length; a.fa += e.fa / positions.length; });
   }
-  $('cProg').textContent = `${tot} laps simulated · ${bad} laps discarded (crossing count wrong) · ${hits} laps with pull-in`;
+  $('cProg').textContent = `${tot} laps simulated${positions.length > 1 ? ` (${perPos} at each of ${positions.length} fault positions)` : ''} · ${bad} laps discarded (crossing count wrong) · ${hits} laps with pull-in`;
   showCampaign(agg.filter(a => a.N <= laps), { bad, hits, tot, positions:positions.length });
 };
 function showCampaign(rows, info) {
@@ -856,11 +871,13 @@ function showCampaign(rows, info) {
 const SP = { // sweepable settings
   k:{ n:'Spring stiffness k (N/m)', log:true }, m_mg:{ n:'Proof mass m (mg)' }, zeta:{ n:'Damping ratio ζ' }, d0_um:{ n:'Electrode gap d0 (µm)' }, Vb:{ n:'Bias voltage V_b (V)' },
   G:{ n:'Readout gain G' }, en_uV:{ n:'Amplifier noise e_n (µV/√Hz)', log:true }, bw:{ n:'Readout bandwidth (Hz)', log:true }, bump:{ n:'Bump size (g)' }, v:{ n:'Belt speed (m/s)' },
-  s:{ n:'Roller spacing (m)' }, severity:{ n:'Fault severity' }, thr:{ n:'Alarm threshold (fraction above median)' }, healthy:{ n:'Healthy roller vibration (g)' } };
+  s:{ n:'Roller spacing (m)' }, D:{ n:'Roller diameter (m)' }, severity:{ n:'Fault severity' }, thr:{ n:'Alarm threshold (fraction above median)' }, healthy:{ n:'Healthy roller vibration (g)' },
+  spread:{ n:'Roller-to-roller spread (fraction)' }, lambda:{ n:'Decay length along belt (m)' }, fBelt:{ n:'Belt cut-off frequency (Hz)' }, zBelt:{ n:'Belt damping' },
+  cDefect:{ n:'Fault frequency ÷ roller spin' }, fRes:{ n:'Bearing impact ring frequency (Hz)' }, Ddrum:{ n:'End drum diameter (m)' } };
 const OUT = {
   S:{ n:'Sensitivity (mV/g)', f:(S) => S.S_mVg }, Sfit:{ n:'Calibrated sensitivity (mV/g)', f:S => S.Sfit }, f0:{ n:'Natural frequency (Hz)', f:S => S.f0 }, bw3:{ n:'−3 dB bandwidth (Hz)', f:S => S.bw3 },
-  noise:{ n:'Noise (mg rms)', f:S => S.noise_g * 1e3 }, lod:{ n:'Detection limit (mg)', f:S => S.LOD * 1e3 }, limit:{ n:'Max bump before pull-in / clipping (g)', f:(S, Q) => Rg(S, Q) - (Q.gravity ? 1 : 0) },
-  use:{ n:'Limit used at peak bump (%)', f:(S, Q) => 100 * (Q.bump + (Q.gravity ? 1 : 0)) / Rg(S, Q) }, g200:{ n:'Gain at 200 Hz (×)', f:S => E.magSensor(200, S.f0, S.zeta) },
+  noise:{ n:'Noise (mg rms)', f:S => S.noise_g * 1e3 }, lod:{ n:'Detection limit (mg)', f:S => S.LOD * 1e3 }, limit:{ n:'Max bump before pull-in / clipping (g)', f:(S, Q) => Math.max(0, Rg(S, Q) - (Q.gravity ? 1 : 0)) },
+  use:{ n:'Limit used at peak load (%)', f:(S, Q) => 100 * peakLoad(Q).need / Rg(S, Q) }, drum:{ n:'End-drum wrap (g)', f:(S, Q) => E.kin(Q).drumG }, g200:{ n:'Gain at 200 Hz (×)', f:S => E.magSensor(200, S.f0, S.zeta) },
   win:{ n:'Window per roller (ms)', f:(S, Q) => E.kin(Q).W * 1000 }, fr:{ n:'Roller spin (Hz)', f:(S, Q) => E.kin(Q).fr }, lph:{ n:'Laps per hour', f:(S, Q) => E.kin(Q).lapsPerHour },
   det:{ n:'Detection after N laps (%) · runs simulation', sim:true }, fa:{ n:'False alarms per 100 laps · runs simulation', sim:true }, loc:{ n:'Correct roller (%) · runs simulation', sim:true } };
 const PRE = [
@@ -879,11 +896,12 @@ const PRE = [
   { id:'S7', t:'Laps averaged', d:'detection vs time', special:'laps',
     what:'Averaging more laps removes random variation: false alarms drop and detection becomes reliable, at the cost of waiting longer.' },
   { id:'S8', t:'Fault severity', d:'smallest fault found', special:'sev',
-    what:'Detection rate against fault severity after 1, 5 and 20 laps averaged: averaging lets the pod find smaller faults.' } ];
+    what:'Detection rate against fault severity after 1, 5 and 20 laps averaged. Averaging sharpens the cut-off: faults above it become reliable, while hits below it after 1 lap are mostly chance (compare severity 0) and fade with more laps.' } ];
 let swTok = null, swCSV = '';
 function swTable(head, rows) { swCSV = [head.join(','), ...rows.map(r => r.map(v => typeof v === 'number' ? +v.toPrecision(6) : v).join(','))].join('\n');
   $('swTable').innerHTML = `<thead><tr>${head.map(h => `<th class="r">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(v => `<td class="r num">${typeof v === 'number' ? fmt(v, 4) : esc(v)}</td>`).join('')}</tr>`).join('')}</tbody>`; }
-async function simMetric(Q, laps, tok) { const r = await campaign(Q, laps, null, tok); if (!r) return null; const e = E.evaluate(r.rows, Q, [Math.min(Q.nAvg, Math.max(1, r.rows.length))], 200, 3)[0]; return { det:e.det * 100, fa:e.fa * 100, loc:e.loc * 100, bad:r.bad }; }
+const SIM_LAPS = 120; // laps per simulated sweep point (40 gave ±10 % scatter between neighbouring points)
+async function simMetric(Q, laps, tok) { const r = await campaign(Q, laps, null, tok); if (!r) return null; const e = E.evaluate(r.rows, Q, [Math.min(Q.nAvg, Math.max(1, r.rows.length))], 300, 3)[0]; return { det:e.det * 100, fa:e.fa * 100, loc:e.loc * 100, bad:r.bad }; }
 function swStart() { const f = $('figSweep'); f._draw = null; const sv = f.querySelector('svg'); if (sv) sv.innerHTML = `<text x="20" y="40" font-size="14" fill="var(--mute)">Running…</text>`; $('legSweep').innerHTML = ''; $('swTable').innerHTML = '';
   const card = $('swTitle').closest('.card'); if (card.getBoundingClientRect().top > innerHeight * 0.6) card.scrollIntoView({ behavior:'smooth', block:'start' }); }
 async function runSweep(cfg) {
@@ -892,10 +910,10 @@ async function runSweep(cfg) {
   const xs = (SP[cfg.p].log ? logspace : linspace)(cfg.a, cfg.b, cfg.n), ys = { y1:[], y2:[] }, simOuts = [cfg.y1, cfg.y2].filter(o => o && OUT[o].sim);
   for (let i = 0; i < xs.length; i++) {
     const Q = { ...P, [cfg.p]:xs[i] }, S = E.sensorFrom(Q); let sm = null;
-    if (simOuts.length) { $('swProg').textContent = `point ${i + 1} / ${xs.length}: simulating 40 laps…`; sm = await simMetric(Q, 40, tok); if (!sm || tok.stop) return; }
+    if (simOuts.length) { $('swProg').textContent = `point ${i + 1} / ${xs.length}: simulating ${SIM_LAPS} laps…`; sm = await simMetric(Q, SIM_LAPS, tok); if (!sm || tok.stop) return; }
     for (const [key, o] of [['y1', cfg.y1], ['y2', cfg.y2]]) if (o) ys[key].push(OUT[o].sim ? sm[o] : OUT[o].f(S, Q));
   }
-  $('swProg').textContent = simOuts.length ? `Each point: 40 simulated laps, scored after ${P.nAvg} laps averaged (bootstrap).` : '';
+  $('swProg').textContent = simOuts.length ? `Each point: ${SIM_LAPS} simulated laps, scored after ${P.nAvg} laps averaged (bootstrap, 300 resamples). Expect a few percent of scatter between points.` : '';
   const cur = P[cfg.p], S0 = E.sensorFrom(P);
   const ser = [{ x:xs, y:ys.y1, color:C.out, name:OUT[cfg.y1].n, dots:true }]; if (cfg.y2) ser.push({ x:xs, y:ys.y2, color:C.fault, name:OUT[cfg.y2].n, dots:true, axis:'y2', dash:'6 4' });
   const lg1 = ['S', 'Sfit', 'noise', 'lod', 'limit', 'f0', 'bw3'].includes(cfg.y1) && SP[cfg.p].log, lg2 = cfg.y2 && ['S', 'limit', 'f0', 'noise'].includes(cfg.y2) && SP[cfg.p].log;
@@ -914,8 +932,9 @@ async function runSpecial(pre) {
     chart($('figSweep'), { title:'Damping', x:{ log:true, label:'Frequency (Hz)', min:10, max:20000 }, y:{ log:true, label:'Gain (×)', min:0.05, max:10 }, bands:[{ x0:10, x1:200, color:'var(--accentBg)', op:0.7, label:'fault band' }],
       series:zs.map((z, i) => ({ x:f, y:f.map(x => E.magSensor(x, S0.f0, z)), color:cols[i], name:'ζ = ' + z, w:z === 0.7 ? 3 : 1.8 })) });
     legend('legSweep', zs.map((z, i) => ({ n:'ζ = ' + z, c:cols[i] })));
-    swTable(['Damping ζ', 'Peak gain (×)', '−3 dB bandwidth (Hz)', 'Gain at 200 Hz', 'Settling after a bump (ms)'], zs.map(z => { let pk = 0; for (const x of f) pk = Math.max(pk, E.magSensor(x, S0.f0, z)); return [z, pk, E.bw3dB(S0.f0, z), E.magSensor(200, S0.f0, z), 4000 / (z * 2 * Math.PI * S0.f0)]; }));
-    $('swFind').style.display = ''; $('swFind').textContent = `At ζ = 0.7 the peak gain is 1.00 (no exaggeration) and the bandwidth equals the natural frequency (${fmt(E.bw3dB(S0.f0, 0.7), 4)} Hz). Settling time is under 1 ms for every value, far below the ${fmt(E.kin(P).W * 1000)} ms window, so damping is chosen for flatness, not settling.`;
+    const settle = z => 4000 / (z * 2 * Math.PI * S0.f0), sMax = Math.max(...zs.map(settle));
+    swTable(['Damping ζ', 'Peak gain (×)', '−3 dB bandwidth (Hz)', 'Gain at 200 Hz', 'Settling after a bump (ms)'], zs.map(z => { let pk = 0; for (const x of f) pk = Math.max(pk, E.magSensor(x, S0.f0, z)); return [z, pk, E.bw3dB(S0.f0, z), E.magSensor(200, S0.f0, z), settle(z)]; }));
+    $('swFind').style.display = ''; $('swFind').textContent = `At ζ = 0.7 the peak gain is 1.00 (no exaggeration) and the bandwidth equals the natural frequency (${fmt(E.bw3dB(S0.f0, 0.7), 4)} Hz). Settling takes at most ${fmt(sMax, 2)} ms (at ζ = ${zs[0]}) and ${fmt(settle(0.7), 2)} ms at ζ = 0.7, far below the ${fmt(E.kin(P).W * 1000)} ms window, so damping is chosen for flatness, not settling.`;
   } else if (pre.special === 'map') {
     const xs = linspace(1, 5, 17), ys = linspace(1, 10, 19), z = xs.map(d => ys.map(vb => E.custom({ ...P, sensor:'custom', d0_um:d, Vb:vb, amin:-P.calRange, amax:P.calRange }).S_mVg));
     const need = Math.max(9, P.bump + (P.gravity ? 1 : 0)), dNeed = need * S0.Smech / 0.3 * 1e6; // design target: survive at least 9 g total
@@ -931,8 +950,9 @@ async function runSpecial(pre) {
     chart($('figSweep'), { title:'Bump', x:{ label:'Bump at each crossing (g)', min:0.5, max:20 }, y:{ label:'Limit used (%)', min:0, max:300 }, hlines:[{ y:100, label:'limit', color:C.fault }], vlines:[{ x:P.bump, label:'current', color:C.ink }],
       series:sens.map(([n, Q, c]) => { const S = E.sensorFrom(Q); return { x:xs, y:xs.map(b => 100 * (b + (Q.gravity ? 1 : 0)) / Rg(S, Q)), color:c, name:n }; }) });
     legend('legSweep', sens.map(([n, , c]) => ({ n, c })));
-    swTable(['Sensor', 'Limit (g)', 'Largest bump survived (g)'], sens.map(([n, Q]) => { const S = E.sensorFrom(Q); return [n, Rg(S, Q), Rg(S, Q) - (Q.gravity ? 1 : 0)]; }));
-    $('swFind').style.display = ''; $('swFind').textContent = `The custom design survives bumps up to ${fmt(S0.totalLimit - 1)} g; the ADXL1002 up to 49 g; the LSM6DS3 up to 15 g at ±16 g (with 2× the noise of its ±4 g setting).`;
+    const gq = P.gravity ? 1 : 0, surv = ([, Q]) => { const S = E.sensorFrom(Q); return Math.max(0, Rg(S, Q) - gq); };
+    swTable(['Sensor', 'Limit (g)', 'Largest bump survived (g)'], sens.map(s => { const S = E.sensorFrom(s[1]); return [s[0], Rg(S, s[1]), surv(s)]; }));
+    $('swFind').style.display = ''; $('swFind').textContent = `The custom design survives bumps up to ${fmt(surv(sens[0]))} g; the ADXL1002 up to ${fmt(surv(sens[1]))} g; the LSM6DS3 up to ${fmt(surv(sens[2]))} g at ±16 g (with 2× the noise of its ±4 g setting). Separately, the end-drum wrap at ${fmt(P.v)} m/s is ${fmt(E.kin(P).drumG)} g; the Survives-the-bumps check on the Sensor tab uses whichever is larger.`;
   } else if (pre.special === 'laps') {
     $('swProg').textContent = 'simulating 120 laps…'; const r = await campaign(P, 120, n => { if (!tok.stop) $('swProg').textContent = `simulating lap ${n} / 120…`; }, tok); if (!r || tok.stop) return;
     const Ns = [1, 2, 3, 5, 8, 10, 15, 20, 30, 40, 60], ev = E.evaluate(r.rows, P, Ns, 300, 11), fk = P.faultType !== 'none', K = E.kin(P);
@@ -943,19 +963,22 @@ async function runSpecial(pre) {
     $('swProg').textContent = `${r.rows.length} usable laps of 120, bootstrap 300 resamples per point.`;
   } else if (pre.special === 'sev') {
     const xs = linspace(0, 0.6, 7), Ns = [1, 5, 20], res = Ns.map(() => []), Q0 = P.faultType === 'none' ? { ...P, faultType:'bearing' } : P;
-    for (let i = 0; i < xs.length; i++) { $('swProg').textContent = `severity ${fmt(xs[i])}: simulating 40 laps…`; const r = await campaign({ ...Q0, severity:xs[i] }, 40, null, tok); if (!r || tok.stop) return; E.evaluate(r.rows, { ...Q0, severity:xs[i] }, Ns, 200, 13).forEach((e, j) => res[j].push(e.det * 100)); }
+    for (let i = 0; i < xs.length; i++) { $('swProg').textContent = `severity ${fmt(xs[i])}: simulating ${SIM_LAPS} laps…`; const r = await campaign({ ...Q0, severity:xs[i] }, SIM_LAPS, null, tok); if (!r || tok.stop) return; E.evaluate(r.rows, { ...Q0, severity:xs[i] }, Ns, 300, 13).forEach((e, j) => res[j].push(e.det * 100)); }
     const cols = ['var(--grey)', C.out, C.ok];
     chart($('figSweep'), { title:'Severity', x:{ label:`Fault severity (${Q0.faultType})`, min:0, max:0.6 }, y:{ label:'Fault detected (%)', min:0, max:100 }, hlines:[{ y:90, label:'90 %', color:C.ok }],
       series:Ns.map((n, j) => ({ x:xs, y:res[j], color:cols[j], name:n + ' laps', dots:true })) });
     legend('legSweep', Ns.map((n, j) => ({ n:`${n} lap${n > 1 ? 's' : ''} averaged`, c:cols[j] })));
     swTable(['Severity', ...Ns.map(n => `Detected after ${n} laps (%)`)], xs.map((x, i) => [x, ...res.map(r => r[i])]));
-    $('swProg').textContent = 'Each point: 40 simulated laps, 200 bootstrap resamples.';
+    $('swProg').textContent = `Each point: ${SIM_LAPS} simulated laps, 300 bootstrap resamples.`;
+    const i90 = res[2].findIndex(v => v >= 90), chance = res[0][0];
+    $('swFind').style.display = ''; $('swFind').textContent = (i90 >= 0 ? `After 20 laps the smallest ${Q0.faultType} fault found at least 90 % of the time is severity ${fmt(xs[i90])}` + (i90 > 0 ? `; at ${fmt(xs[i90 - 1])} it is found ${fmt(res[2][i90 - 1], 2)} % of the time.` : '.') : `No severity up to ${fmt(xs[xs.length - 1])} reaches 90 % after 20 laps.`)
+      + ` With no fault at all, a single lap still “finds” roller ${Q0.faultRoller} ${fmt(chance, 2)} % of the time, so single-lap hits near that level are chance, not detection.`;
   }
 }
 function buildSweeps() {
   $('sweepBtns').innerHTML = PRE.map((p, i) => `<button data-sw="${i}"><b>${p.id} · ${esc(p.t)}</b><small>${esc(p.d)}</small></button>`).join('');
   $('sweepBtns').querySelectorAll('[data-sw]').forEach(b => b.onclick = () => { const p = PRE[+b.dataset.sw];
-    if (p.special) runSpecial(p); else runSweep({ title:p.id + ' · ' + p.t, what:p.what, p:p.p, a:p.a, b:p.b, n:p.n, y1:p.y1, y2:p.y2, find:p.id === 'S1' ? (xs, ys) => `Sensitivity × f0² stays constant. At k = ${fmt(P.k)} N/m: ${fmt(E.custom({ ...P }).S_mVg, 4)} mV/g and bumps up to ${fmt(E.custom({ ...P }).totalLimit - 1)} g. Halving k doubles the signal but halves the bump limit.` : null }); });
+    if (p.special) runSpecial(p); else runSweep({ title:p.id + ' · ' + p.t, what:p.what, p:p.p, a:p.a, b:p.b, n:p.n, y1:p.y1, y2:p.y2, find:p.id === 'S1' ? (xs, ys) => `Sensitivity × f0² stays constant. At k = ${fmt(P.k)} N/m: ${fmt(E.custom({ ...P }).S_mVg, 4)} mV/g and bumps up to ${fmt(Math.max(0, E.custom({ ...P }).totalLimit - (P.gravity ? 1 : 0)))} g. Halving k doubles the signal but halves the total shaking limit; the bump limit falls even faster because gravity takes its 1 g first.` : null }); });
   $('swP').innerHTML = Object.entries(SP).map(([k, v]) => `<option value="${k}">${esc(v.n)}</option>`).join('');
   const oo = Object.entries(OUT).map(([k, v]) => `<option value="${k}">${esc(v.n)}</option>`).join(''); $('swY1').innerHTML = oo; $('swY2').innerHTML = '<option value="">none</option>' + oo;
   const setRange = () => { const k = $('swP').value, it = itemOf(k), sc = 1; $('swFrom').value = k === 'thr' ? 0.1 : it ? it.min / (it.scale || 1) : 0; $('swTo').value = k === 'thr' ? 1.5 : it ? it.max / (it.scale || 1) : 1; };
@@ -1008,7 +1031,7 @@ function renderTheory() {
   steps.forEach((t, i) => { const x = 10 + i * ((W - 20) / n), y = 30; s += `<rect x="${x}" y="${y}" width="${bw}" height="40" rx="8" fill="${i === 3 ? 'var(--steelBg)' : 'var(--panel2)'}" stroke="${i === 3 ? 'var(--steel)' : 'var(--line)'}"/><text x="${x + bw / 2}" y="${y + 25}" text-anchor="middle" font-size="${bw < 80 ? 11 : 13}" fill="var(--ink)">${esc(t)}</text>`;
     if (i < n - 1) s += `<path d="M${x + bw + 2},${y + 20} L${x + (W - 20) / n - 2},${y + 20}" stroke="var(--mute)" stroke-width="1.5" marker-end="url(#ar)"/>`; });
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="signal chain"><defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="var(--mute)" stroke-width="1.5"/></marker></defs>${s}</svg>`;
-  const EQ = [['Natural frequency', 'f0 = (1/2π)·√(k/m)', 'Reference app [R]'], ['Mechanical sensitivity', 'x/a = m·g/k = 1/ω0²', 'Reference app [R]'], ['Spring with stiffening', 'k·x·(1 + β(x/d0)²) = m·a·g', 'Reproduces the reference app’s calibrated slope and nonlinearity'],
+  const EQ = [['Natural frequency', 'f0 = (1/2π)·√(k/m)', 'Reference app [R]'], ['Mechanical sensitivity', 'x/a = m/k = 1/ω0² (per m/s²); x per g = m·g/k', 'Reference app [R]'], ['Spring with stiffening', 'k·x·(1 + β(x/d0)²) = m·a·g', 'Reproduces the reference app’s calibrated slope and nonlinearity'],
     ['Electrical output', 'V = G·V_b·x/d0', 'Reference app [R]'], ['Frequency response', '|H| = 1/√((1−r²)² + (2ζr)²), r = f/f0', 'Second-order system'], ['Brownian noise', 'a_n = √(4·k_B·T·ω0/(m·Q)), Q = 1/(2ζ)', 'Reference app [R]'],
     ['Total noise', 'σ = √(e_n²G² + (a_n·S)²)·√BW', 'Reference app [R]'], ['Pull-in limit', 'x/d0 < 0.3  →  a_max = 0.3·d0·k/(m·g)', 'Reference app [R]'], ['Roller spin', 'f_r = v/(π·D)', 'Kinematics'],
     ['Fault frequency', 'f_d = c·f_r, c = 3.3', 'Calibrated to [4]'], ['Window per roller', 'W = s/v', 'M2 design decision'], ['Decay along the belt', 'w(d) = exp(−|d|/λ)', 'Assumed, shaped to [3]'],
