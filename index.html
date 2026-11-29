@@ -405,18 +405,6 @@ const Engine = (() => {
     return { rr, kr, score, flag: score.map(r => r > 1 + thr) };
   }
 
-  // simulate many laps -> per-lap feature matrix (valid laps only)
-  function runLaps(P, S, laps, onProgress) {
-    const rows = []; let bad = 0, hits = 0, clip = 0;
-    for (let l = 0; l < laps; l++) {
-      const sim = simulatePass(P, S, { lap: l + 1, fs: 8000 }); const an = analysePass(sim, P);
-      if (sim.hit) hits++; if (sim.clipped) clip++;
-      if (an.count !== P.N) { bad++; continue; }
-      rows.push({ rms: an.feats.map(f => f.rms), kurt: an.feats.map(f => f.kurt) });
-      if (onProgress) onProgress(l + 1, laps);
-    }
-    return { rows, bad, hits, clip, laps };
-  }
   // bootstrap detection metrics vs number of laps averaged
   function evaluate(rows, P, Ns, B = 300, seed = 5) {
     const R = rng(seed), out = []; if (!rows.length) return Ns.map(N => ({ N, det: NaN, loc: NaN, fa: NaN }));
@@ -450,7 +438,7 @@ const Engine = (() => {
     return { f, A };
   }
 
-  return { G0, CHIPS, median, rng, biquad, filt, custom, chip, sensorFrom, bw3dB, magSensor, magBelt, magReadout, kin, simulatePass, analysePass, alarms, runLaps, evaluate, spectrum };
+  return { G0, CHIPS, median, rng, biquad, filt, custom, chip, sensorFrom, bw3dB, magSensor, magBelt, magReadout, kin, simulatePass, analysePass, alarms, evaluate, spectrum };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;
 
@@ -937,14 +925,14 @@ async function runSpecial(pre) {
     $('swFind').style.display = ''; $('swFind').textContent = `At ζ = 0.7 the peak gain is 1.00 (no exaggeration) and the bandwidth equals the natural frequency (${fmt(E.bw3dB(S0.f0, 0.7), 4)} Hz). Settling takes at most ${fmt(sMax, 2)} ms (at ζ = ${zs[0]}) and ${fmt(settle(0.7), 2)} ms at ζ = 0.7, far below the ${fmt(E.kin(P).W * 1000)} ms window, so damping is chosen for flatness, not settling.`;
   } else if (pre.special === 'map') {
     const xs = linspace(1, 5, 17), ys = linspace(1, 10, 19), z = xs.map(d => ys.map(vb => E.custom({ ...P, sensor:'custom', d0_um:d, Vb:vb, amin:-P.calRange, amax:P.calRange }).S_mVg));
-    const need = Math.max(9, P.bump + (P.gravity ? 1 : 0)), dNeed = need * S0.Smech / 0.3 * 1e6; // design target: survive at least 9 g total
+    const gAdd = P.gravity ? 1 : 0, need = Math.max(9, peakLoad(P).need), dNeed = need * S0.Smech / 0.3 * 1e6; // design target: survive at least 9 g total, more if bump or drum wrap needs it
     const line = [[dNeed, ys[0]], [dNeed, ys[ys.length - 1]]];
     const sNow = S0.S_mVg, vbFix = sNow * (dNeed * 1e-6) / (P.G * S0.Smech) / 1000;
     heat($('figSweep'), { xs, ys, z, xl:'Electrode gap d0 (µm)', yl:'Bias voltage V_b (V)', zl:'mV/g', line:dNeed >= 1 && dNeed <= 5 ? line : null,
       markers:[{ x:P.d0_um, y:P.Vb, label:'current', color:'var(--ink)' }].concat(dNeed >= 1 && dNeed <= 5 && vbFix <= 10 ? [{ x:dNeed, y:vbFix, label:'same signal, survives bump', color:'var(--accent)' }] : []) });
     legend('legSweep', [{ n:'Light → dark: low → high sensitivity (log scale)', c:'var(--steel)' }, { n:`Gap where the limit = ${fmt(need)} g total (right of the line survives)`, c:'var(--accent)', dash:1 }]);
     swTable(['Gap d0 (µm)', 'Bias V_b (V)', 'Sensitivity (mV/g)', 'Max total shaking (g)'], [[P.d0_um, P.Vb, sNow, S0.totalLimit], [+dNeed.toPrecision(3), +vbFix.toPrecision(3), sNow, need]].concat(xs.filter((_, i) => i % 4 === 0).map(d => [d, P.Vb, E.custom({ ...P, d0_um:d, amin:-5, amax:5 }).S_mVg, E.custom({ ...P, d0_um:d, amin:-5, amax:5 }).totalLimit])));
-    $('swFind').style.display = ''; $('swFind').textContent = `Design target: survive ${fmt(need)} g total (a bump of ${fmt(need - 1)} g plus gravity), since the real bump size is unknown. That needs a gap of at least ${fmt(dNeed)} µm; at that gap a bias of ${fmt(vbFix)} V restores today's ${fmt(sNow, 4)} mV/g. The current ${fmt(P.d0_um)} µm gap survives ${fmt(S0.totalLimit)} g.`;
+    $('swFind').style.display = ''; $('swFind').textContent = `Design target: survive ${fmt(need)} g total (${fmt(need - gAdd)} g of bump or end-drum wrap${gAdd ? ' plus gravity' : ''}), since the real bump size is unknown. That needs a gap of at least ${fmt(dNeed)} µm; at that gap a bias of ${fmt(vbFix)} V restores today's ${fmt(sNow, 4)} mV/g. The current ${fmt(P.d0_um)} µm gap survives ${fmt(S0.totalLimit)} g.`;
   } else if (pre.special === 'bump') {
     const xs = linspace(0.5, 20, 40), sens = [['Custom (current)', { ...P, sensor:'custom' }, C.out], ['ADXL1002', { ...P, sensor:'adxl1002' }, C.ok], ['LSM6DS3 ±16 g', { ...P, sensor:'lsm6ds3', lsmRange:16 }, C.purple], ['LSM6DS3 ±4 g', { ...P, sensor:'lsm6ds3', lsmRange:4 }, 'var(--grey)']];
     chart($('figSweep'), { title:'Bump', x:{ label:'Bump at each crossing (g)', min:0.5, max:20 }, y:{ label:'Limit used (%)', min:0, max:300 }, hlines:[{ y:100, label:'limit', color:C.fault }], vlines:[{ x:P.bump, label:'current', color:C.ink }],
@@ -1004,9 +992,9 @@ function renderValidation() {
   for (const [n, Q] of [['Custom design, 500 Hz', { ...P, sensor:'custom', k:100, m_mg:1, zeta:0.7, d0_um:2, Vb:2.5, G:2.5, en_uV:12, bw:500, odr:3332 }], ['ADXL1002, 500 Hz', { ...P, sensor:'adxl1002', bw:500, odr:3332 }], ['LSM6DS3 ±16 g, 500 Hz', { ...P, sensor:'lsm6ds3', lsmRange:16, bw:500, odr:3332 }]]) {
     const q = quiet(Q), d = 100 * (q.sim - q.th) / q.th; B.push([`Simulated noise vs formula: ${n}`, `${fmt(q.th * 1e3)} mg`, `${fmt(q.sim * 1e3)} mg`, Math.abs(d) < 5]); }
   const M1 = [[100, 0.30], [500, 0.67], [2000, 1.34]].map(([bw, ref]) => { const S = E.custom({ m_mg:1, k:100, zeta:0.7, d0_um:2, Vb:2.5, G:2.5, en_uV:12, bw, beta:2 }); return [`Noise at ${bw} Hz vs our M1/M2 figure`, `${ref} mV`, `${fmt(S.noise_mV, 3)} mV`, Math.abs(S.noise_mV - ref) < 0.02]; });
-  const lsm = E.chip('lsm6ds3', 4, 500), adx = E.chip('adxl1002', 50, 500);
-  B.push(...M1, ['LSM6DS3 noise density at ±4 g / ±16 g (datasheet 90 / 180)', '90 / 180 µg/√Hz', `${fmt(lsm.density_g * 1e6)} / ${fmt(E.chip('lsm6ds3', 16, 500).density_g * 1e6)} µg/√Hz`, true],
-    ['ADXL1002 noise density and range (datasheet 25 µg/√Hz, ±50 g)', '25 µg/√Hz, ±50 g', `${fmt(adx.density_g * 1e6)} µg/√Hz, ±${adx.range} g`, true]);
+  const lsm = E.chip('lsm6ds3', 4, 500), lsm16 = E.chip('lsm6ds3', 16, 500), adx = E.chip('adxl1002', 50, 500), near = (a, b) => Math.abs(a - b) <= Math.abs(b) * 1e-6;
+  B.push(...M1, ['LSM6DS3 noise density at ±4 g / ±16 g (datasheet 90 / 180)', '90 / 180 µg/√Hz', `${fmt(lsm.density_g * 1e6)} / ${fmt(lsm16.density_g * 1e6)} µg/√Hz`, near(lsm.density_g, 90e-6) && near(lsm16.density_g, 180e-6) && lsm.range === 4 && lsm16.range === 16],
+    ['ADXL1002 noise density and range (datasheet 25 µg/√Hz, ±50 g)', '25 µg/√Hz, ±50 g', `${fmt(adx.density_g * 1e6)} µg/√Hz, ±${adx.range} g`, near(adx.density_g, 25e-6) && adx.range === 50]);
   $('valB').innerHTML = `<thead><tr><th>Check</th><th class="r">Expected</th><th class="r">Simulator</th><th>Status</th></tr></thead><tbody>` + B.map(([n, a, b, ok]) => `<tr><td>${esc(n)}</td><td class="r num">${esc(a)}</td><td class="r num">${esc(b)}</td><td><span class="badge ${ok ? 'b-ok' : 'b-bad'}">${ok ? 'passes' : 'fails'}</span></td></tr>`).join('') + '</tbody>';
   // C: calibrated inputs
   const gains = [20, 50, 100, 150, 200, 400].map(f => [f, E.magBelt(f, 200, 0.4)]);
